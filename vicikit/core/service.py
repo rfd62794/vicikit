@@ -649,10 +649,10 @@ class AdminService:
             groups = [g for g in (groups or actor.user_groups) if actor.can_group(g)] or ["__none__"]
         fns = {"lists": q.list_performance, "campaigns": q.campaign_performance, "agents": q.agent_performance,
                "teams": q.team_performance, "leaderboard": q.leaderboard, "slice": q.slice_by, "heatmap": q.heatmap,
-               "trend": q.trend}
+               "trend": q.trend, "agent_trend": q.agent_trend}
         if kind not in fns:
             raise ValueError(f"unknown analytics query {kind!r} (one of {', '.join(fns)})")
-        if kind in ("agents", "teams", "leaderboard") or (kind == "slice" and kw.get("level") == "agent"):
+        if kind in ("agents", "teams", "leaderboard", "agent_trend") or (kind == "slice" and kw.get("level") == "agent"):
             kw["groups"] = groups
         return fns[kind](store, campaigns=camps, **kw)
 

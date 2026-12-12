@@ -20,7 +20,7 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="campaign" value="{{ r.campaign_id }}"><input type="hidden" name="at" value="{{ at }}">
       <button class="btn btn-primary btn-sm" {{ 'disabled' if n == 0 }}>{{ 'Preview ' ~ n ~ ' change(s)' if n else 'No changes needed' }}</button></form>{% endif %}</div></div>
   <div class="table-wrap"><table>
-    <thead><tr><th>List</th><th>Now</th><th>Recommend</th><th class="num">Weight</th><th class="num">{{ 'Sales' if r.objective != 'contact' else 'Contacts' }}/100 dials</th><th class="num">Conservative</th><th class="num">Contact %</th><th class="num">Dialable</th><th>Why</th></tr></thead>
+    <thead><tr><th>List</th><th>Now</th><th>Recommend</th><th class="num">Weight</th><th class="num">{{ units[r.campaign_id]|capitalize }}/100 dials</th><th class="num">Conservative</th><th class="num">Contact %</th><th class="num">Dialable</th><th>Why</th></tr></thead>
     <tbody>{% for l in r.lists %}
       <tr class="{{ '' if l.recommend_active else 'dim' }}"><td><b>{{ l.list_id }}</b><div class="muted small">{{ l.name }}</div></td>
         <td>{% if l.active_now %}<span class="badge ok">on</span>{% else %}<span class="badge off">off</span>{% endif %}</td>
@@ -29,6 +29,31 @@
         <td class="num">{{ '{:,}'.format(l.dialable) if l.dialable is not none else '—' }}</td><td class="small why-cell">{{ l.reason }}</td></tr>{% endfor %}</tbody></table></div>
   {% if r.dial_reason %}<p><b>Dial level:</b> {{ r.dial_reason }}</p>{% endif %}
   {% for n in r.notes %}<p class="muted small">{{ n }}</p>{% endfor %}
+  <details class="whypanel" open><summary>Why, and how sure</summary>
+    <div class="table-wrap"><table class="compact">
+      <thead><tr><th>List</th><th class="num">List average</th><th class="num">× hour</th><th class="num">× weekday</th><th class="num">× day of month</th><th class="num">= Estimate</th><th class="num">Likely range</th><th class="num">Dials in slot / on list</th></tr></thead>
+      <tbody>{% for l in r.lists %}{% set f = l.factors %}<tr><td><b>{{ l.list_id }}</b></td>
+        {% if f %}<td class="num">{{ pct(f.list_avg) }}</td><td class="num">{{ pct(f.hour) }}</td><td class="num">{{ pct(f.weekday) }}</td><td class="num">{{ pct(f.day_of_month) }}</td><td class="num"><b>{{ pct(f.estimate) }}</b></td><td class="num">{{ pct(f.low) }} – {{ pct(f.high) }}</td><td class="num">{{ '{:,}'.format(f.slot_dials) }} / {{ '{:,}'.format(f.list_dials) }}</td>
+        {% else %}<td colspan="7" class="muted">No history yet: the campaign average is used.</td>{% endif %}</tr>{% endfor %}</tbody></table></div>
+    <p class="muted small">{{ units[r.campaign_id]|capitalize }} per 100 dials. The range is an approximate 80% interval (±1.28 standard deviations) that counts the model's prior as extra dials, so it is a guide, not a guarantee. Ranking uses the low end. Dial counts are recency-weighted.</p>
+  </details>
+  {% set cv = calib.get(r.campaign_id) %}
+  <details class="whypanel" open><summary>Predicted vs actual</summary>
+  {% if cv %}
+    <div class="grid2"><div>
+      <svg class="chart" viewBox="0 0 {{ cv.charts.act_rate.w }} {{ cv.charts.act_rate.h }}" role="img" aria-label="predicted vs actual by week">
+        {% for t in cv.charts.act_rate.ticks %}<line x1="28" x2="{{ cv.charts.act_rate.w - 28 }}" y1="{{ t.y }}" y2="{{ t.y }}" stroke="#eef0f4"/><text x="2" y="{{ t.y + 3 }}" font-size="9" fill="#6b7686">{{ t.label }}</text>{% endfor %}
+        <polyline points="{{ cv.charts.pred_rate.points }}" fill="none" stroke="#e8590c" stroke-width="2" stroke-dasharray="5 3"/>
+        <polyline points="{{ cv.charts.act_rate.points }}" fill="none" stroke="#1f5eff" stroke-width="2"/>
+      </svg>
+      <div class="legend small muted"><span class="ln ln-7"></span> actual <span class="ln ln-28"></span> predicted</div>
+      <table class="compact"><thead><tr><th>Week of</th><th class="num">Dials</th><th class="num">Predicted</th><th class="num">Actual</th></tr></thead>
+        <tbody>{% for w in cv.weeks %}<tr><td class="nowrap">{{ w.week }}</td><td class="num">{{ '{:,}'.format(w.dials) }}</td><td class="num">{{ pct(w.pred_rate) }}</td><td class="num">{{ pct(w.act_rate) }}</td></tr>{% endfor %}</tbody></table></div>
+      <div><table class="compact"><thead><tr><th>List (all weeks)</th><th class="num">Dials</th><th class="num">Predicted</th><th class="num">Actual</th></tr></thead>
+        <tbody>{% for l in cv.lists %}<tr><td><b>{{ l.list_id }}</b></td><td class="num">{{ '{:,}'.format(l.dials) }}</td><td class="num">{{ pct(l.pred_rate) }}</td><td class="num">{{ pct(l.act_rate) }}</td></tr>{% endfor %}</tbody></table></div></div>
+    <p class="muted small">{{ units[r.campaign_id]|capitalize }} per 100 dials on the dials actually made. Each week was predicted by the same method fitted only on earlier data (the backtest), not by a log of past recommendations. The two tuning settings (half-life, prior strength) were picked on recent data, so read this as slightly optimistic.</p>
+  {% else %}<p class="muted small">This model version has no saved per-list backtest. Retrain (the <code>model_retrain</code> job) to see it.</p>{% endif %}
+  </details>
 </section>
 {% else %}{% if not err %}<section class="card muted">No campaigns in your scope have model history yet.</section>{% endif %}{% endfor %}
 {% if versions %}<section class="card subtle"><h2>Model versions</h2><table class="compact"><thead><tr><th>Version</th><th>Trained</th><th>Data to</th><th>Promoted</th><th class="num">Sale log-loss vs naive</th></tr></thead>

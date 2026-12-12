@@ -70,6 +70,8 @@ class ListScore:
     recommend_active: bool = False
     action: str = ""
     reason: str = ""
+    # the model's own decomposition of the estimate (rates per 100 dials); empty for a list with no history
+    factors: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -197,6 +199,13 @@ class Balancer:
                      f"x{m['hour_lift']:.2f} at {h:02d}:00 x{m['dow_lift']:.2f} on {DOW_NAMES[d]} "
                      f"x{m['dom_lift']:.2f} in the {bucket} ({m['evidence_dials']:,} recency-weighted dials in this "
                      f"list/hour/weekday slot, {m['list_dials']:,} on the list)")
+            if f"{c}|{li.list_id}" in known:
+                s.factors = {"list_avg": round(100 * (m["list_rate"] or 0), 3), "hour": round(m["hour_lift"], 2),
+                             "weekday": round(m["dow_lift"], 2), "day_of_month": round(m["dom_lift"], 2),
+                             "estimate": round(100 * m["rate"], 3),
+                             "low": round(100 * max(0.0, m["rate"] - 1.28 * m["sd"]), 3),
+                             "high": round(100 * (m["rate"] + 1.28 * m["sd"]), 3),
+                             "slot_dials": m["evidence_dials"], "list_dials": m["list_dials"], "level": m["level"]}
             if f"{c}|{li.list_id}" not in known:
                 basis = f"no history for this list yet - using the campaign average ({s.score:.2f} {unit}/100 dials)"
             s.reason = basis

@@ -225,6 +225,30 @@ v0.4 adds one admin core (`vicikit/core`, `AdminService`). The web console, the 
 
 ![report builder](docs/screenshots/18-report-builder.png)
 
+### Analytics dashboard at a glance
+
+One command, from the repo root, with [uv](https://docs.astral.sh/uv/) (mock dialer and synthetic data, nothing real):
+
+```bash
+uvx --python 3.12 --from ".[dashboard]" vici dashboard --demo   # http://127.0.0.1:8090 ; prints the logins
+```
+
+The first start builds the synthetic history and trains the model, so give it a moment. Use Python 3.12 or newer for the demo (the data generator needs it).
+
+| Report builder | Trends (list) | Trends (agent) |
+|---|---|---|
+| ![reports](docs/screenshots/analytics/reports-desktop.png) | ![list trend](docs/screenshots/analytics/trends-list-desktop.png) | ![agent trend](docs/screenshots/analytics/trends-agent-desktop.png) |
+
+| Heatmap | Leaderboard | Balancer: why, how sure, predicted vs actual |
+|---|---|---|
+| ![heatmap](docs/screenshots/analytics/heatmap-desktop.png) | ![leaderboard](docs/screenshots/analytics/leaderboard-desktop.png) | ![balancer](docs/screenshots/analytics/balancer-desktop.png) |
+
+Phone-width captures sit next to these (`docs/screenshots/analytics/*-phone.png`). Regenerate all of them with `uv run --no-project python scripts/screenshots_analytics.py` (needs Chrome and the `test` extra).
+
+- **Over time.** Lists and campaigns: Trends (pick a list, or a campaign in the header switcher) and the report builder by week or month. Agents: Trends with an agent selected (conversion, sales per hour, utilization, volume).
+- **The balancer's model is statistical, not machine-learned in the neural-network or gradient-boosting sense.** It is smoothed historical rates (hierarchical empirical Bayes) with recency weighting; the only tuning is a small grid search over the half-life and prior strength.
+- **What it shows.** Each recommendation breaks the estimate into list average × hour × weekday × day-of-month, with an approximate 80% range and the number of dials behind it. "Predicted vs actual" comes from the backtest (each week predicted from earlier data only). Its two tuning settings were picked on recent data, so it is slightly optimistic. It is not a log of what was recommended or applied, and the figures here are from synthetic history.
+
 ### Analytics (hourly collector + store)
 - **Sources.** `analytics.source: db` reads VICIdial's reporting tables (`vicidial_log`, `vicidial_closer_log`, `vicidial_agent_log`, `vicidial_list`, `vicidial_carrier_log`, `vicidial_statuses`/`vicidial_campaign_statuses`, DNC tables) through a **read-only** MySQL user. It refuses accounts that have write grants and sets the session to `READ ONLY`. `api` is the fallback (`call_status_stats` / `agent_stats_export`), and `synthetic` is for demos.
 - **Store.** SQLite (WAL) goes raw calls/agent events, then `list_hourly`/`agent_hourly`, then `*_daily`. Months past retention are archived to Parquet (`parquet/<table>/month=YYYY-MM/`). Every pull re-reads a lookback window and upserts, so collection and `backfill` are idempotent.

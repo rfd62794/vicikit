@@ -143,6 +143,9 @@ code.pw{font-size:15px;padding:3px 8px;background:#fff;border:1px dashed #e0b25a
 hr{border:0;border-top:1px solid var(--line);margin:14px 0}
 @media (max-width:900px){.grid3{grid-template-columns:1fr}}
 
+.whypanel{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.whypanel summary{cursor:pointer;font-weight:700;margin-bottom:8px}
+
 /* v0.4 report builder */
 .report-grid { display: grid; grid-template-columns: 250px 1fr; gap: 16px; align-items: start; }
 .report-side h3 { font-size: 13px; margin: 14px 0 6px; color: #6b7686; text-transform: uppercase; letter-spacing: .04em; }
@@ -159,3 +162,7 @@ hr{border:0;border-top:1px solid var(--line);margin:14px 0}
 table.report td.good { color: #137a3a; } table.report td.bad { color: #b42318; }
 table.report tfoot th { border-top: 2px solid #cfd6e1; }
 @media (max-width: 900px) { .report-grid { grid-template-columns: 1fr; } }
+
+/* narrow screens: wide tables scroll inside their card, not the page */
+@media (max-width: 900px) { .grid2, .report-grid { grid-template-columns: minmax(0, 1fr); } .grid2 > *, .report-grid > * { min-width: 0; } }
+@media (max-width: 600px) { .card { overflow-x: auto; } .why-cell { min-width: 260px; } }

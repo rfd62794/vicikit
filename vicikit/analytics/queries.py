@@ -244,6 +244,43 @@ def trend(store: AnalyticsStore, metric: str = "contact_rate", since=None, until
     return {"metric": metric, "daily": days, "weekly": weekly, "monthly": monthly}
 
 
+# ------------------------------------------------------------ agent trend
+AGENT_TREND_METRICS = ("conversion_rate", "sales_per_hour", "utilization", "sales", "contacts", "calls")
+
+
+def agent_trend(store: AnalyticsStore, metric: str = "conversion_rate", since=None, until=None, campaigns=None,
+                users=None, groups=None) -> Dict[str, Any]:
+    """``trend`` for agents: daily series + 7/28-day rolling (ratios from summed totals), weekly and monthly."""
+    w, p = _filters(since, until, campaigns, users=users, groups=groups)
+    sums = ("calls", "contacts", "sales", "talk_sec", "wait_sec", "pause_sec", "dispo_sec", "dead_sec")
+    days = [derive_agent(r) for r in store.query(
+        f"SELECT day, {', '.join(f'SUM({k}) {k}' for k in sums)} FROM agent_daily{w} GROUP BY day ORDER BY day", p)]
+    counts = metric in ("sales", "contacts", "calls")
+
+    def total(part):
+        return derive_agent({k: sum(x[k] or 0 for x in part) for k in sums}).get(metric)
+
+    for i, d in enumerate(days):
+        for win in (7, 28):
+            part = days[max(0, i - win + 1):i + 1]
+            d[f"rolling_{win}d"] = round(total(part) / len(part), 1) if counts else total(part)
+        d["value"] = d.get(metric)
+
+    def bucket(fmt):
+        groups_: Dict[str, List[Dict]] = {}
+        for d in days:
+            groups_.setdefault(datetime.strptime(d["day"], "%Y-%m-%d").strftime(fmt), []).append(d)
+        out = []
+        for k, part in groups_.items():
+            v = total(part)
+            out.append({"period": k, "days": len(part), "value": v,
+                        "avg_per_day": round(v / len(part), 1) if counts else v,
+                        "contacts": sum(x["contacts"] or 0 for x in part), "sales": sum(x["sales"] or 0 for x in part)})
+        return out
+
+    return {"metric": metric, "daily": days, "weekly": bucket("%G-W%V"), "monthly": bucket("%Y-%m")}
+
+
 # ----------------------------------------------------------------- export
 def to_csv(rows: Sequence[Dict[str, Any]]) -> str:
     buf = io.StringIO()
