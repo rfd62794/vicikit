@@ -11,6 +11,7 @@ from vicikit.analytics.model import train
 from vicikit.analytics.pacing import decide
 from vicikit.analytics.store import AnalyticsStore
 from vicikit.analytics.synthetic import Generator
+from vicikit.errors import ConfigError
 from vicikit.models import Campaign, ListInfo
 
 pytestmark = pytest.mark.model
@@ -274,3 +275,18 @@ def test_adaptive_campaign_changes_go_through_core(model):
     r = Balancer(model).recommend(camp, _lists(), datetime(2026, 12, 2, 14), drop_pct=1.0)
     ch = {c.field: c.after for c in r.to_changes() if c.kind == "campaign"}
     assert ch.get("adaptive_dropped_percentage") == "2.5"
+
+
+@pytest.mark.parametrize("key,value", [
+    ("step", 0), ("step", -0.25), ("step", 1e-9), ("step", 11), ("step", float("nan")), ("step", "fast"),
+    ("step", None), ("max_change", -0.5), ("max_change", 11), ("max_change", float("inf")), ("max_change", True),
+])
+def test_bad_pacing_config_is_refused_with_a_clear_error(key, value):
+    with pytest.raises(ConfigError, match=f"dial_level.{key}"):
+        decide(2.0, "RATIO", {key: value}, G, drop_30d=9.0, wait_per_call=60)
+
+
+@pytest.mark.parametrize("cfg", [{"step": 0.001}, {"step": "0.25"}, {"step": 10}, {"max_change": 0},
+                                 {"max_change": 10}])
+def test_pacing_config_at_the_bounds_is_accepted(cfg):
+    assert decide(2.0, "RATIO", cfg, G, drop_30d=1.0, wait_per_call=60).new is not None

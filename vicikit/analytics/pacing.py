@@ -42,6 +42,8 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+from ..errors import ConfigError
+
 PACING_DEFAULTS = {
     "enabled": True, "min": 1.0, "max": 4.0, "step": 0.25, "max_change": 0.5,
     "drop_buffer_pct": 0.5, "target_wait_sec": 10.0, "wait_tolerance_sec": 3.0,
@@ -50,6 +52,9 @@ PACING_DEFAULTS = {
 
 
 CEILING_STEP = 0.5      # step down at/over the ceiling; max_change does not limit it
+# Allowed ``dial_level`` values. A level is rounded to 2 decimals, so a step far below 0.001 can never
+# move it (and the search for the next lower step would run for millions of rounds).
+CONFIG_BOUNDS = {"step": (0.001, 10.0), "max_change": (0.0, 10.0)}
 
 
 @dataclass
@@ -67,6 +72,16 @@ class PacingDecision:
     @property
     def reason(self) -> str:
         return "; ".join(self.reasons)
+
+
+def _check_config(c: Dict) -> None:
+    for key, (lo, hi) in CONFIG_BOUNDS.items():
+        try:
+            v = math.nan if isinstance(c[key], bool) else float(c[key])
+        except (TypeError, ValueError):
+            v = math.nan
+        if not lo <= v <= hi:       # also refuses NaN
+            raise ConfigError(f"dial_level.{key} must be a number from {lo:g} to {hi:g}, got {c[key]!r}")
 
 
 def _round(x: float, step: float) -> float:
@@ -87,6 +102,7 @@ def decide(cur: Optional[float], dial_method: str, cfg: Dict, guard: Dict, *, dr
            drop_recent: Optional[float] = None, answered_recent: int = 0, wait_per_call: Optional[float] = None,
            answer_ratio: float = 1.0, adaptive_now: Optional[Dict] = None) -> PacingDecision:
     c = {**PACING_DEFAULTS, **(cfg or {})}
+    _check_config(c)
     ceiling = float(guard.get("max_drop_pct", 3.0))
     soft = max(0.1, ceiling - max(0.0, float(c["drop_buffer_pct"])))   # never aim above the ceiling
     if "target_drop_pct" in (cfg or {}):                 # v0.4 early config name
