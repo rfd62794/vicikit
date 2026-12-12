@@ -24,6 +24,7 @@ class CrmLeads:
                     value: float = 0, external_id: str = None, consent_type: str = None, consent_ts: str = None,
                     dnc: bool = False, fields: Dict[str, Any] = None, created_at: float = None,
                     synthetic: bool = True, account_id: int = None, _audit: bool = True) -> Dict[str, Any]:
+        self._check_campaign(actor, campaign)
         if contact_id is None:
             if not contact:
                 raise CrmError("create_lead needs contact_id or a contact dict")
@@ -36,7 +37,7 @@ class CrmLeads:
         if external_id:
             ex = self.store.one("SELECT id FROM leads WHERE external_id=?", [external_id])
             if ex:
-                return self.lead(ex["id"])
+                return self.lead(ex["id"], actor=actor)
         pl = self.pipeline(industry)
         t = created_at or self.now()
         cd = self.preset(industry).get("cadence") or {}
@@ -107,6 +108,8 @@ class CrmLeads:
         bad = set(changes) - allowed
         if bad:
             raise CrmError(f"cannot update {sorted(bad)}; allowed {sorted(allowed)}")
+        if "campaign" in changes:
+            self._check_campaign(actor, changes["campaign"])
         self.store.update("leads", lead_id, {**changes, "updated_at": self.now()})
         if "owner" in changes and changes["owner"] != l.get("owner"):
             self._log(lead_id, l["contact_id"], "lead.assigned", f"Assigned to {changes['owner'] or 'nobody'}",

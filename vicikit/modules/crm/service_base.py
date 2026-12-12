@@ -139,6 +139,11 @@ class CrmCore:
         if hasattr(actor, "can_campaign") and not actor.can_campaign(lead.get("campaign")):
             raise PermissionError(f"lead {lead['id']} is outside your campaign scope")
 
+    def _check_campaign(self, actor, campaign: Optional[str]):
+        """A scoped actor may not put a lead into a campaign outside its scope (or into none)."""
+        if hasattr(actor, "can_campaign") and not actor.can_campaign(campaign):
+            raise PermissionError(f"campaign {campaign or '(none)'} is outside your campaign scope")
+
     def fmt_ts(self, ts: Optional[float]) -> str:
         return datetime.fromtimestamp(ts, self.tz).strftime("%Y-%m-%d %H:%M") if ts else ""
 

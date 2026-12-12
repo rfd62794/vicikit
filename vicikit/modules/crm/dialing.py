@@ -66,6 +66,7 @@ class CrmDialing:
 
     def complete_callback(self, actor, cb_id: int, result: str = "done", *, status: str = "done") -> Dict[str, Any]:
         cb = self.callback(cb_id)
+        self.lead(cb["lead_id"], actor=actor)          # scope check
         if cb["status"] != "pending":
             raise CrmError(f"callback {cb_id} is already {cb['status']}")
         self.store.exec("UPDATE callbacks SET status=?, done_at=?, result=? WHERE id=?", [status, self.now(), result, cb_id])

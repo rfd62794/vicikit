@@ -14,7 +14,7 @@ from ...compliance.rules import DIAL_MODES, FLOWS, PURPOSES
 from ...compliance.store import iso, utcnow
 from ...core.actor import Actor
 from ...dashboard.auth import admin_required
-from .service import get_service, mask
+from .service import get_service, in_campaign_scope, mask
 
 
 def blueprint(ctx):
@@ -28,6 +28,15 @@ def blueprint(ctx):
 
     def in_scope(c: str) -> bool:
         return not c or actor().can_campaign(c)
+
+    def require_campaign(c: str) -> None:
+        """For writes and exports: an empty campaign means all of them."""
+        if not in_campaign_scope(actor(), c):
+            abort(403, description="Pick a campaign inside your scope.")
+
+    def require_seller(seller: str) -> None:
+        if not S().in_seller_scope(actor(), seller):
+            abort(403, description="That scope is outside yours: name the seller of one of your campaigns.")
 
     @bp.app_template_filter("c_when")
     def c_when(v):
@@ -122,14 +131,18 @@ def blueprint(ctx):
             act = request.form.get("do")
             if act == "internal_dnc":
                 ph = request.form.get("phone", "")
+                scope = request.form.get("scope") or "*"
+                require_seller(scope)
                 try:
-                    s.store.add_internal_dnc(ph, scope=request.form.get("scope") or "*", reason="request",
+                    s.store.add_internal_dnc(ph, scope=scope, reason="request",
                                              source=f"web:{session.get('user')}")
                     s.audit(actor(), "internal_dnc", phone=mask(ph))
                     flash(f"{mask(ph)} added to the internal DNC list.", "ok")
                 except ValueError as e:
                     flash(str(e), "error")
             elif act == "seed":
+                if not in_campaign_scope(actor(), None):
+                    abort(403, description="Loading the synthetic universe needs full campaign scope.")
                 from .sim import seed
                 r = seed(s, leads=int(request.form.get("leads") or 3000))
                 s.audit(actor(), "seed", leads=r["rows"])
@@ -146,9 +159,11 @@ def blueprint(ctx):
             if session.get("role") != "admin":
                 abort(403, description="Your role is read-only (viewer).")
             f = request.form
+            seller = f.get("seller") or s.plane.gate.seller_for("")
+            require_seller(seller)
             try:
                 ev = f.get("event", "revoke")
-                rec = s.consent(f.get("phone", ""), event=ev, seller=f.get("seller", ""), consent_type=f.get("consent_type", ""),
+                rec = s.consent(f.get("phone", ""), event=ev, seller=seller, consent_type=f.get("consent_type", ""),
                                 purpose=f.get("purpose", "telemarketing"), category=f.get("category", ""),
                                 channel=f.get("channel", "agent"), evidence=f.get("evidence", ""), actor=f"web:{session.get('user')}")
                 s.audit(actor(), ev, phone=mask(f.get("phone", "")), ledger_id=rec["id"])
@@ -177,8 +192,9 @@ def blueprint(ctx):
             if session.get("role") != "admin":
                 abort(403, description="Your role is read-only (viewer).")
             campaign = request.form.get("campaign", "").strip()
-            if not campaign or not in_scope(campaign):
+            if not campaign:
                 abort(403, description="Pick a campaign inside your scope.")
+            require_campaign(campaign)
             up = request.files.get("file")
             src = None
             if up and up.filename:
@@ -207,11 +223,13 @@ def blueprint(ctx):
             if request.form.get("do") == "simulate":
                 from .sim import run
                 c = request.form.get("campaign", "INSURE")
+                require_campaign(c)
                 r = run(s, campaign=c, limit=int(request.form.get("limit") or 300),
                         abandon_rate=float(request.form.get("rate") or 2) / 100.0)
                 s.audit(actor(), "simulate", campaign=c, outcomes=r["outcomes"])
                 flash(f"Stub dialer ran {r['leads']} leads through the pre-dial gate: {r['outcomes']}.", "ok")
             else:
+                require_campaign(request.form.get("campaign", ""))
                 try:
                     s.plane.abandon.set_rates(request.form["campaign"], float(request.form["drop30"]))
                     flash("Reported rate set for the demo (the guard uses the worse of the 30-day and recent rate).", "ok")
@@ -260,25 +278,29 @@ def blueprint(ctx):
             if session.get("role") != "admin":
                 abort(403, description="Your role is read-only (viewer).")
             camp = request.form.get("campaign") or None
-            if camp and not in_scope(camp):
-                abort(403)
+            require_campaign(camp)
             m = s.audit_pack(since=request.form.get("since") or None, until=request.form.get("until") or None, campaign=camp,
                              mask_numbers=request.form.get("mask") == "1", actor=actor().label())
             s.audit(actor(), "audit_pack", pack=m["pack"])
             flash(f"Built {m['pack']}: {m['counts']['decisions']} decisions, {m['counts']['consent_events']} ledger rows.", "ok")
             return redirect(url_for("compliance.audit"))
         packs = []
-        if s.packs_dir.exists():
-            for z in sorted(s.packs_dir.glob("*.zip"), reverse=True)[:15]:
+        if session.get("role") == "admin" and s.packs_dir.exists():
+            mine = [z for z in sorted(s.packs_dir.glob("*.zip"), reverse=True) if s.pack_allowed(actor(), z.stem)]
+            for z in mine[:15]:
                 packs.append({"name": z.name, "bytes": z.stat().st_size,
                               "at": datetime.fromtimestamp(z.stat().st_mtime).strftime("%b %d %H:%M")})
         return render_template("compliance/audit.html", packs=packs, chains=s.chains(), **ctxd())
 
     @bp.route("/audit/<name>.zip")
+    @admin_required
     def audit_download(name):
         p = (S().packs_dir / f"{Path(name).name}.zip")
         if not p.exists():
             abort(404)
+        if not S().pack_allowed(actor(), p.stem):
+            abort(403, description="That audit pack covers campaigns outside your scope.")
+        S().audit(actor(), "audit_pack_download", pack=p.stem)
         return send_file(p, as_attachment=True, download_name=p.name)
 
     nav_endpoints = ["overview", "check", "decisions", "lists", "consent", "scrub", "abandon", "rules", "audit"]

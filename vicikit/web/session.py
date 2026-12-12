@@ -16,6 +16,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 
 from ..errors import UiError
+from ..redact import redact
 
 log = logging.getLogger(__name__)
 
@@ -168,7 +169,13 @@ class WebSession:
         elif strategy == "url_credentials":
             parts = urlsplit(self.url(cfg.get("check_url", "/vicidial/admin.php")))
             netloc = f"{quote(self.user, safe='')}:{quote(self.password, safe='')}@{parts.netloc}"
-            self.driver.get(urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment)))
+            failure = None
+            try:
+                self.driver.get(urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment)))
+            except WebDriverException as e:
+                failure = redact(f"url_credentials login failed: {e.msg}", [self.password])
+            if failure:      # outside the except block: the driver error quotes the URL with the password
+                raise UiError(failure)
         elif strategy == "form":
             f = cfg["form"]
             self.driver.get(self.url(f["url"]))

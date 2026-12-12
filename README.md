@@ -348,7 +348,7 @@ Decorate a function with `@job("name")` (see `examples/custom_job.py`), import i
 **Still best-guess on a client install:**
 - Other VICIdial versions or skins: run `vici web check` first.
 - Per-client API user permissions. The API user needs "Agent API Access" plus the per-function rights.
-- `method: POST` for the API.
+- `method: POST` for the API (the default; set `api.method: GET` if an install refuses it).
 - Recording URLs.
 
 ## Live lab tests
