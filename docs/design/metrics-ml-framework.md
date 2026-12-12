@@ -32,7 +32,8 @@ For the whole engine, not only metrics or ML:
 | Jobs | `jobs.py` | Collect, weekly retrain, hourly recommend (dry run unless told to apply) |
 
 Gaps this design closes:
-- **Missing is stored as zero.** Metric columns default to 0 and ingest writes `or 0`. The API source cannot see several metrics (agent contacts and sales, appointments, transfers, list talk time), so they read as real zeros.
+- **Missing is stored as zero.** Ingest writes `or 0` for every metric, and the columns added after the first version also default to 0. The API source cannot see several metrics (agent contacts and sales, appointments, transfers, list talk time), so they read as real zeros.
+- **A missing drop rate does not block a raise everywhere.** The pacer refuses it, but the guardrail lets a dial-level increase through when the campaign has no drop figure, and the pacer treats API figures as measured.
 - API data is campaign-level and the model skips it, so an API-only install cannot train.
 - Presets with objective `value` weight appointments by default but do not map commitment statuses (for example promise-to-pay).
 - Status meanings are global in the store, not per campaign.
@@ -71,13 +72,53 @@ Privacy classes, enforced by the catalog loader:
 
 Each collector declares what it can supply: metric, grain, and quality (`measured` or `estimated`).
 On install, and daily after, it **probes**: does the table or API function exist, is this login allowed, are there non-empty values?
-Results go in a `coverage` table: metric, source, first seen, last seen, history depth, share of hours present.
-`vici analytics coverage` prints what is available, from when, and why not.
-- A metric with no source, or an outcome with no configured status, is **not supplied**. It is stored as NULL.
-- Sums over partial coverage carry the covered hours, so half a day is not read as a quiet day.
-- Old API rows: set the columns the API never supplied to NULL. Older database appointment and transfer columns count only from the date coverage is confirmed.
-- API drop rates are apportioned across hours, so they are `estimated`. Estimated values may lower the dial level, never raise it.
+`vici analytics coverage` prints what is available, from when, at what quality, and why not.
+
+- A metric with no source, or an outcome with no configured status, is **not supplied**. New rows store it as NULL.
+- A status is **configured** when the operator lists it in `analytics.*_statuses`, or a default code for it is in the dialer's own status tables. Falling back to the built-in list (as `StatusMap` does today) does not count.
+- API figures split from a day total over its hours are `estimated`, and so are rollups that include them. The split must keep the day total and never understate drops in the latest hours (fixed in PR #6; rounding each hour on its own loses them).
 - Web report collection is new work. It is used only for metrics the database and API cannot give.
+
+### Tables
+
+| Table | Key | Columns |
+|---|---|---|
+| `coverage` (what a source can give) | metric, source | quality, reason (`ok`, `no source`, `no permission`, `no configured status`, `empty`), first_seen, last_seen, history_hours, hours_present_pct, checked_at |
+| `collection_log` (what was pulled) | source, hour | ok, collected_at |
+| `rollup_coverage` (what a sum holds) | day, campaign_id, list_id or user, metric | dialed_hours, covered_hours, estimated_hours |
+
+A sum over partial coverage is shown with its covered hours ("12 of 24 h"), so half a day is not read as a quiet day.
+An hour that `collection_log` does not mark as collected is unknown, not quiet, even though it has no rows.
+`metrics.yaml` is added to the package data (`analytics/*.yaml` in `pyproject.toml`).
+
+### NULL through the code
+
+Storing NULL is only safe once every reader handles it. Slice 1 changes and tests all of these:
+
+| Consumer | Today | Needed |
+|---|---|---|
+| `store.ingest`, `ingest_hourly` | `or 0` | keep NULL for not supplied |
+| `store.rollup_days` | `SUM` skips NULL, so a partial sum looks complete | write `rollup_coverage` |
+| `store.campaign_drop_pct`, `campaign_pacing_stats` | `or 0`: NULL drops read as 0% (the pacer may raise), NULL contacts with real drops read as 100% | NULL rate unless the whole window is measured |
+| `model.load_rows`, `_succ`, `score`, `NaiveModel` | `COALESCE(..., 0)`, `or 0`, `contacts + drops` | leave a row out of the targets it cannot supply |
+| `queries.derive_list`, `derive_agent`, `leaderboard`, `trend`, `heatmap` | `or 0` in rates, sums, filters and sorting | NULL results; NULL sorts last |
+| `reports.py`, dashboard, CLI, MCP, CSV export | show what they are given | show "not supplied" or blank, never 0 |
+| `core.service` snapshot, `core.guardrails`, `balancer`, `compliance/abandon.py` | the guardrail passes a raise when there is no drop figure; the others do `answered_recent or 0` and take any figure as measured | the raise veto in section 6 |
+
+Rules for derived metrics:
+- A rate or ratio is NULL if any input is NULL. Both sides of it come from the same hours.
+- `drop_rate` needs both drops and contacts. With no answered calls it is undefined (NULL), not 0.
+- A count over partial coverage is the sum of what is known, always with its covered hours. It is never used as if complete by a rule.
+
+### Migrating old stores
+
+Back up the store first. `list_daily` and `agent_daily` have no `source` column, so API rows are identified by their key, the same way in all four rollup tables:
+`list_id = '*'` in the list tables and `campaign_id = '*'` in the agent tables. Only the API collector writes `*`.
+
+- API list rows: talk time, appointments, transfers and transfer sales become NULL. Contacts, drops, sales and answering machines are kept as `estimated`, except that stored zeros become NULL: the old hour-by-hour rounding could turn real drops into 0. Days the API can still give are collected again first.
+- API agent rows: contacts, sales, appointments and transfers become NULL.
+- Parquet archives hold the same zeros. The migration rewrites the affected partitions by the same rule when pyarrow is installed; otherwise `coverage` lists them as not migrated.
+- **Database rows are not changed.** Where a status is not configured, or for days before the first non-zero value of an appointment or transfer column (these may be column defaults from an older version), views and rules report the metric as not supplied. The stored values stay as they are, and every non-zero figure reads as it does today.
 
 ## 5. Storage, retention and budget
 
@@ -129,31 +170,66 @@ The industry presets in `vicikit/industries/` point at one of these.
 | collections-style contact | right-party contacts and commitments (new `commitment_statuses`) | kept rate; attempt limits stay with compliance |
 | inbound-blend | the outbound outcome | inbound wait and abandonment as hard limits |
 
+### Global raise veto
+
+The engine checks this itself, before and after the preset. It is not a rule: no preset, setting or add-on can turn it off.
+The dial level, the adaptive maximum level and the adaptive drop percentage are **never raised** unless both are true:
+
+1. There is a **measured** drop rate. Missing, estimated, partly covered, stale (the last collection is overdue) or undefined (no answered calls) all count as none.
+2. It is under the soft target (ceiling minus buffer). At or inside the buffer means no raise, including when only the long window is there.
+
+The long window must be measured in every dialed hour. The rolling window counts once it is measured and has `min_answered` answered calls; with fewer calls it is ignored, as today.
+An unknown current value counts as a raise. Lowering is always allowed.
+`core.guardrails` enforces the same veto on every plan, including manual ones, so no path can raise without drop data.
+Consequence: an API-only install, whose drop figures are estimated, can have levels lowered but never raised by vicikit.
+
+### Rules and built-in functions
+
+A comparison with "first change wins" cannot express what `pacing.py` does today, so a preset does not restate that logic.
+It composes **named built-in functions**, which are Python moved out of `pacing.py` and `balancer.py` with their tests. YAML picks them, orders the optional ones and sets parameters.
+No arbitrary code.
+
 ```yaml
 preset: sales
 version: 1
 requires: [dials, contacts, drops, sales, dialable]
-rules:                                   # in order, safety first; first level change wins
-  - {id: DROP-CEILING,  when: "drop_rate >= ceiling",     then: lower_level}
-  - {id: LIST-LOW,      when: "dialable < 200",           then: rest_list}
-  - {id: AGENTS-IDLE,   when: "wait_per_call > 13",       then: raise_level}
+dial_level:
+  guard:  [ceiling_step_down, soft_step_down, long_window_hold]   # in order, first match ends the decision
+  move:   wait_steer                                              # log-proportional to wait / target, up to max_change
+  adjust: [list_mix]                                              # factor; never lifts a lowered or held level
+  limit:  [projection_cap, max_change, level_range]               # always all, re-checked after rounding to step
+lists:
+  - {use: rank_by_rate, max_active: 3, min_active: 2, min_share_of_best: 0.6}
+  - {use: rest_low_list, when: "dialable < 200"}                  # data rules: comparisons on catalog metrics
 ```
 
-- Rules are data with a small fixed set of comparisons and actions. No arbitrary code.
-- Today's `pacing.py` and `balancer.py` logic (drop ceiling and buffer, agent wait, minimum dialable,
-  keep one list active, protected lists) becomes named rules, with the same behaviour and tests.
+The drop figures are named, so a rule cannot mean the wrong window (as in PR #5):
+
+| Name | Meaning | Used by |
+|---|---|---|
+| `drop_rate_long` | `drop_window_days` (30), the regulatory figure | all guards, projection |
+| `drop_rate_rolling` | last `recent_hours` (3), only with `min_answered` answered calls | all guards, projection |
+| `drop_rate_worst` | the higher of those available | ceiling and soft target tests, projection |
+
+- `ceiling_step_down`: worst at or over the ceiling, step down 0.5.
+- `soft_step_down`: rolling at or over the soft target, or long at or over it with no trusted rolling figure, step down by `step`.
+- `long_window_hold`: long at or over the soft target while the trusted rolling figure is under it, hold.
+- The `guard` list and the `limit` list are required in every preset with a dial level; the loader refuses a preset without them. Only `move` and `adjust` are optional.
+- Data rules remain for simple list and notice conditions, with a small fixed set of comparisons.
+- "Same behaviour" means: the current pacing and balancer tests pass, and a grid of inputs gives the same level from the preset as from `pacing.decide`, except where the raise veto is stricter.
 - List ranking uses the existing smoothed rates (plain arithmetic, no ML library) once enough history exists,
   and trailing 28-day rates before that.
 - Same metrics, preset version, rates version and clock hour give the same output.
-- Every recommendation names the rule that fired, the values it saw and the rules skipped for missing data.
-- A missing required metric turns off the rules that need it, with the reason. A missing optional one is noted.
+- Every recommendation names the functions and rules that fired, the values they saw and those skipped for missing data.
+- A missing required metric turns off what needs it, with the reason. A missing optional one is noted.
+  Turning something off never loosens a limit: the raise veto does not depend on any rule running.
 - Status meanings become per campaign. A preset never switches to another goal silently (training today does).
 - Recommendations still pass through the plan, guardrail and audit path.
 
 ## 7. Decision log and dashboard
 
 A `decisions` table replaces the growing history file and records job, web, CLI and MCP recommendations alike:
-time, campaign, hour, preset and version, rules fired and skipped, input values and coverage,
+time, campaign, hour, preset and version, rules fired and skipped, raise veto and its reason, input values and coverage,
 recommended action, expected outcome with uncertainty, applied or not.
 After the hour closes, the actual outcome and drop rate are filled in. No lead ids, agent ids or phone numbers.
 Predicted versus actual for an unapplied action is labelled as not comparable.
@@ -196,8 +272,8 @@ It can never raise the drop ceiling, loosen a guardrail, touch protected campaig
 
 All are reversible in config or before the slice that builds them.
 1. Raw retention default 30 days; storage budget 2 GB.
-2. Unsupplied old API values are set to NULL, after backing up the store.
-3. Estimated drop data never raises the dial level.
+2. Unsupplied old API values are set to NULL, after backing up the store (rules in section 4).
+3. Missing or estimated drop data never raises the dial level.
 4. Automated applying stays off by default, as today.
 5. ML stays optional and small: scikit-learn, one gradient-boosted model.
 6. Collections-style commitments are configured statuses; "kept" is used only if a CRM supplies it.
@@ -208,8 +284,8 @@ Each runs on synthetic data, with no live dialer.
 
 | # | Slice | Done when |
 |---|---|---|
-| 1 | Metric catalog, detection, missing is not zero | An API-like synthetic source shows NULL and "not supplied", never 0; old stores migrate with a backup; database-source results are unchanged |
-| 2 | Presets and rules, sales and appointments first, then the other three | Repeated runs give identical output; each result names its rules; current pacing and guardrail tests pass; works with no ML installed |
+| 1 | Metric catalog, detection, missing is not zero, quality flag, raise veto | An API-like synthetic source shows NULL and "not supplied", never 0; every consumer in section 4 has a NULL test; API day totals of drops survive the hourly split; missing or estimated drop data cannot raise the level through the pacer, balancer or guardrails; old stores, including archives, migrate with a backup; non-zero database figures and stored database rows are unchanged |
+| 2 | Presets and rules, sales and appointments first, then the other three | Repeated runs give identical output; each result names its rules; current pacing and guardrail tests pass; the grid comparison with `pacing.decide` matches; works with no ML installed |
 | 3 | Decision log and dashboard | Every recommendation path writes one row; actuals fill in; a test proves no personal or id fields; the page shows the fired rule |
 | 4 | Tiered retention, budget, pruning | Simulated 100 seats for 400 days stays under budget; daily totals survive pruning; works without pyarrow; reports measured bytes per seat-day |
 | 5 | Self-management and data checks | Slow source lengthens polling; injected faults are caught; a forced failure falls back; a healthy week sends no report |
