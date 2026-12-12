@@ -22,6 +22,7 @@ from ..backend import VicidialBackend
 from ..errors import ApiError, TransportError
 from ..models import (LEAD_FIELDS, AgentStatus, CallLogEntry, Campaign, HopperEntry, Lead,
                       LeadSearchResult, ListInfo, OpResult, Recording, UserGroup, VUser, _num)
+from ..redact import redact
 from . import parser
 
 log = logging.getLogger(__name__)
@@ -49,7 +50,7 @@ class ApiBackend(VicidialBackend):
     def __init__(self, base_url: str, user: str, password: str, *, source: str = "vicikit",
                  timeout: float = 30, verify_tls: bool = True, retries: int = 2,
                  non_agent_path: str = NON_AGENT_PATH, agent_path: str = AGENT_PATH,
-                 method: str = "GET", session: Optional[requests.Session] = None):
+                 method: str = "POST", session: Optional[requests.Session] = None):
         self.base_url = base_url.rstrip("/") + "/"
         self.user = user
         self.password = password
@@ -57,9 +58,9 @@ class ApiBackend(VicidialBackend):
         self.timeout = timeout
         self.verify_tls = verify_tls
         self.retries = retries
-        # VICIdial's API scripts read GET or POST variables. POST keeps the API
-        # password out of web-server access logs and proxies; GET matches the
-        # documented examples. Verify POST on the client install before relying on it.
+        # VICIdial's API scripts read GET or POST variables. POST (the default)
+        # keeps passwords out of URLs, so out of web-server access logs and
+        # proxies; GET matches the documented examples, for an install that needs it.
         self.method = method.upper()
         self.non_agent_url = urljoin(self.base_url, non_agent_path.lstrip("/"))
         self.agent_url = urljoin(self.base_url, agent_path.lstrip("/"))
@@ -71,31 +72,40 @@ class ApiBackend(VicidialBackend):
         full = {"source": self.source, "user": self.user, "pass": self.password, **params}
         secret_keys = ("pass", "agent_pass", "phone_pass")
         safe = {k: ("***" if k in secret_keys else v) for k, v in full.items()}
+        secrets = [str(full[k]) for k in secret_keys if full.get(k)]
         # add_user/copy_user echo the new password in their SUCCESS line: never let it reach logs or results
         echoed = [str(full[k]) for k in ("agent_pass", "phone_pass") if full.get(k) and len(str(full[k])) >= 3]
+        shown = redact(url, secrets)
         attempt = 0
         while True:
             attempt += 1
+            failure = None
             try:
-                log.debug("%s %s %s", self.method, url, safe)
+                log.debug("%s %s %s", self.method, shown, safe)
                 if self.method == "POST":
                     r = self.session.post(url, data=full, timeout=self.timeout, verify=self.verify_tls)
                 else:
                     r = self.session.get(url, params=full, timeout=self.timeout, verify=self.verify_tls)
-            except (requests.ConnectionError, requests.Timeout) as e:
+            except requests.RequestException as e:
                 # Only connection-level failures are retried; a request that
-                # reached the server is never replayed (writes are GETs too).
-                if attempt <= self.retries:
+                # reached the server is never replayed.
+                if isinstance(e, (requests.ConnectionError, requests.Timeout)) and attempt <= self.retries:
                     time.sleep(min(2 ** attempt, 10) * 0.25)
                     continue
-                raise TransportError(f"{url}: {e}") from e
+                failure = f"{shown}: {type(e).__name__}: {redact(e, secrets)}"
+            if failure:
+                # Raised outside the except block on purpose: the requests exception holds the URL and body,
+                # so it must not travel along as __cause__ or __context__.
+                raise TransportError(failure)
             if r.status_code == 401:
-                raise TransportError(f"{url}: HTTP 401 (bad API user/pass?)")
+                raise TransportError(f"{shown}: HTTP 401 (bad API user/pass?)")
             if r.status_code >= 400:
-                raise TransportError(f"{url}: HTTP {r.status_code}")
+                raise TransportError(f"{shown}: HTTP {r.status_code}")
             text = r.text.strip()
             for sec in echoed:
                 text = text.replace(sec, "***")
+            # a rejected login is echoed back as |user|password|
+            text = "\n".join(redact(line, secrets) if line.startswith("ERROR") else line for line in text.split("\n"))
             log.debug("<- %s", text[:500])
             return text
 

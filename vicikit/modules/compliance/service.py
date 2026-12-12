@@ -17,6 +17,7 @@ import logging
 import shutil
 import threading
 import time
+import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
@@ -25,6 +26,7 @@ from ...compliance import CompliancePlane, DialRequest
 from ...compliance.npa import states_for
 from ...compliance.rules import RULEPACK_VERSION
 from ...compliance.store import iso, parse_ts, utcnow
+from ...core.actor import ALL
 from ...dnc import is_valid, normalize
 from ...platform.bus import Decision as BusDecision
 from ...platform.events import Event
@@ -41,6 +43,15 @@ COUNT_DDL = """CREATE TABLE IF NOT EXISTS call_counts (hour TEXT NOT NULL, campa
 def mask(phone: str) -> str:
     p = normalize(phone)
     return f"{p[:3]}***{p[-4:]}" if len(p) == 10 else phone
+
+
+def all_campaigns(actor) -> bool:
+    return ALL in actor.campaigns
+
+
+def in_campaign_scope(actor, campaign: Optional[str]) -> bool:
+    """May ``actor`` act on ``campaign``? No campaign means "every campaign", which needs full campaign scope."""
+    return all_campaigns(actor) or (bool(campaign) and actor.can_campaign(campaign))
 
 
 class ComplianceService:
@@ -62,6 +73,23 @@ class ComplianceService:
         self._last_sync = 0.0
         self.packs_dir = ctx.module_state("compliance") / "audit-packs"
         self.register_gates()
+
+    # ------------------------------------------------------------------ scope
+    def in_seller_scope(self, actor, seller: str) -> bool:
+        """May ``actor`` write consent / internal-DNC entries under ``seller``? ``*`` covers everyone, so it needs
+        full campaign scope; otherwise the seller must be that of one of the actor's campaigns."""
+        return all_campaigns(actor) or (seller != ALL and seller in {self.plane.gate.seller_for(c) for c in actor.campaigns})
+
+    def pack_allowed(self, actor, name: str) -> bool:
+        """May ``actor`` download the built audit pack ``name``? Decided by the manifest inside the zip itself."""
+        if all_campaigns(actor):
+            return True
+        try:
+            with zipfile.ZipFile(self.packs_dir / f"{name}.zip") as z:
+                campaign = json.loads(z.read("manifest.json"))["filters"]["campaign"]
+        except (OSError, KeyError, ValueError, TypeError, zipfile.BadZipFile):
+            return False
+        return in_campaign_scope(actor, campaign)
 
     # ------------------------------------------------------------------ gates
     def register_gates(self) -> None:
@@ -305,12 +333,18 @@ class ComplianceService:
             r["checks"] = json.dumps(r["checks"], separators=(",", ":"))
         write_csv("decisions.csv", decs, ["id", "at", "phone", "campaign", "list_id", "lead_id", "flow", "purpose", "dial_mode",
                                           "allowed", "reasons", "mode", "rulepack", "caller", "prev_hash", "hash", "checks"])
+        # a campaign pack must not carry other sellers' or campaigns' records
+        seller = self.plane.gate.seller_for(campaign) if campaign else None
         cons = self.store.query("SELECT * FROM consent_events ORDER BY id")
+        if seller:
+            cons = [r for r in cons if r["seller"] == seller]
         for r in cons:
             r["phone"] = m(r["phone"])
         write_csv("consent_ledger.csv", cons, ["id", "phone", "seller", "event", "consent_type", "purpose", "category", "channel",
                                                "occurred_at", "recorded_at", "source", "evidence", "actor", "prev_hash", "hash"])
         sla = self.plane.ledger.revocation_sla()
+        if seller:
+            sla = [r for r in sla if r["seller"] == seller]
         for r in sla:
             r["phone"] = m(r["phone"])
         write_csv("revocation_sla.csv", sla, ["id", "phone", "seller", "event", "purpose", "category", "occurred_at",
@@ -321,12 +355,14 @@ class ComplianceService:
         write_csv("scrub_runs.csv", runs, ["id", "at", "campaign", "name", "rows", "clean", "removed", "sha256_in",
                                            "sha256_clean", "rulepack", "actor", "mode"])
         (root / "rulepack.json").write_text(json.dumps(self.plane.rules.as_dict(), indent=2, default=str))
-        (root / "abandon_status.json").write_text(json.dumps(self.abandon_table(), indent=2, default=str))
+        (root / "abandon_status.json").write_text(json.dumps(
+            [a for a in self.abandon_table() if not campaign or a["campaign"] == campaign], indent=2, default=str))
         (root / "summary.json").write_text(json.dumps(rep, indent=2))
         files = {}
         for p in sorted(root.iterdir()):
             files[p.name] = {"sha256": hashlib.sha256(p.read_bytes()).hexdigest(), "bytes": p.stat().st_size}
-        manifest = {"pack": name, "generated_at": iso(utcnow()), "generated_by": actor, "synthetic": True, "lab_only": True,
+        manifest = {"pack": name, "generated_at": iso(utcnow()), "generated_by": actor, "created_by": actor,
+                    "campaign": campaign, "synthetic": True, "lab_only": True,
                     "not_legal_advice": True, "rulepack": self.plane.rules.label(), "rulepack_version": RULEPACK_VERSION,
                     "filters": {"since": since, "until": until, "campaign": campaign}, "numbers_masked": mask_numbers,
                     "chains": chains, "counts": {"decisions": len(decs), "consent_events": len(cons), "lists": len(versions),

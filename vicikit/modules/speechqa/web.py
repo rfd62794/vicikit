@@ -6,7 +6,7 @@ import re
 import tempfile
 import time
 
-from flask import Blueprint, abort, flash, g, redirect, render_template, request, send_file, url_for
+from flask import Blueprint, abort, flash, g, redirect, render_template, request, send_file, session, url_for
 
 from vicikit.dashboard.auth import admin_required
 
@@ -40,6 +40,11 @@ def blueprint(ctx):
         sec = float(sec or 0)
         return f"{int(sec // 60)}:{sec % 60:04.1f}"
 
+    def _mine(rows):
+        """Only rows from campaigns in the signed-in user's scope."""
+        camps = session.get("campaigns") or ["*"]
+        return list(rows) if "*" in camps else [r for r in rows if r.get("campaign_id") in camps]
+
     def _filters():
         return {k: (request.args.get(k) or None) for k in ("agent", "team", "list_type", "since", "until")}
 
@@ -48,8 +53,8 @@ def blueprint(ctx):
         flt = _filters()
         ov = q().overview(**flt)
         agents = q().agents(**flt)
-        worst = q().calls(order="worst", limit=6, **flt)
-        recent_flags = q().flags(severity="critical", limit=6)
+        worst = _mine(q().calls(order="worst", limit=500, **flt))[:6]
+        recent_flags = _mine(q().flags(severity="critical", limit=500))[:6]
         return render_template("speechqa/overview.html", ov=ov, agents=agents, worst=worst, flags=recent_flags, flt=flt,
                                trend_svg=viz.line_chart(ov["trend"]), crit_svg=viz.hbars(ov["criteria"]),
                                crit_label=CRIT_LABEL, q_active="home", form=q().form)
@@ -58,15 +63,15 @@ def blueprint(ctx):
     def calls():
         flt = _filters()
         mode = request.args.get("show", "")
-        rows = q().calls(limit=200, flagged=mode == "flagged", failed=mode == "failed",
-                         order=request.args.get("order", "recent"), **flt)
+        rows = _mine(q().calls(limit=200, flagged=mode == "flagged", failed=mode == "failed",
+                               order=request.args.get("order", "recent"), **flt))
         return render_template("speechqa/calls.html", rows=rows, flt=flt, mode=mode, order=request.args.get("order", "recent"),
                                agents=[a["agent"] for a in q().agents()], list_types=sorted({r["list_type"] for r in q().calls(limit=500) if r["list_type"]}))
 
     @bp.route("/calls/<path:call_id>")
     def call(call_id):
         c = q().call(call_id)
-        if not c:
+        if not c or not _mine([c]):
             abort(404)
         tr, card = c["transcript"], c["card"]
         spans = tr.get("spans") or {}
@@ -89,8 +94,8 @@ def blueprint(ctx):
 
     @bp.route("/audio/<path:call_id>")
     def audio_file(call_id):
-        c = q().store.one("SELECT audio_path FROM qa_calls WHERE call_id=?", (call_id,))
-        if not c or not c["audio_path"] or not os.path.exists(c["audio_path"]):
+        c = q().store.one("SELECT audio_path, campaign_id FROM qa_calls WHERE call_id=?", (call_id,))
+        if not c or not _mine([c]) or not c["audio_path"] or not os.path.exists(c["audio_path"]):
             abort(404)
         return send_file(c["audio_path"], conditional=True)
 
@@ -145,7 +150,7 @@ def blueprint(ctx):
     def compliance():
         sev = request.args.get("severity") or None
         kind = request.args.get("kind") or None
-        flags = q().flags(severity=sev, kind=kind, agent=request.args.get("agent") or None, limit=300)
+        flags = _mine(q().flags(severity=sev, kind=kind, agent=request.args.get("agent") or None, limit=300))
         ov = q().overview()
         return render_template("speechqa/compliance.html", flags=flags, ov=ov, sev=sev, kind=kind, crit_label=CRIT_LABEL,
                                watch=eng.WATCHLIST, form=q().form, q_active="compliance")

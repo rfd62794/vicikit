@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 
 from ...platform.manifest import ToolSpec
 from ...core.actor import ALL
-from .service import get_service, mask
+from .service import get_service, in_campaign_scope, mask
 
 CONFIRM_TTL = 300
 
@@ -24,6 +24,16 @@ def tools(ctx) -> List[ToolSpec]:
     def scope_ok(actor, campaign: Optional[str]) -> None:
         if campaign and not actor.can_campaign(campaign):
             raise PermissionError(f"campaign {campaign} is outside your scope")
+
+    def require_campaign(actor, campaign: Optional[str]) -> None:
+        """For writes and unfiltered reads: an empty campaign means all of them."""
+        if not in_campaign_scope(actor, campaign):
+            raise PermissionError(f"campaign {campaign} is outside your scope" if campaign
+                                  else "name a campaign: your scope does not cover all of them")
+
+    def require_seller(actor, seller: str) -> None:
+        if not svc().in_seller_scope(actor, seller):
+            raise PermissionError(f"scope {seller!r} is outside yours: name the seller of one of your campaigns")
 
     def status(actor) -> Dict[str, Any]:
         o = svc().overview()
@@ -62,7 +72,7 @@ def tools(ctx) -> List[ToolSpec]:
 
     def report(actor, since: str = "", until: str = "", campaign: str = "") -> Dict[str, Any]:
         """Decision counts by reason, campaign and day."""
-        scope_ok(actor, campaign or None)
+        require_campaign(actor, campaign)
         return svc().report(since or None, until or None, campaign or None)
 
     def consent_state(actor, phone: str, seller: str = "", purpose: str = "telemarketing", category: str = "") -> Dict[str, Any]:
@@ -99,13 +109,13 @@ def tools(ctx) -> List[ToolSpec]:
     def scrub_list(actor, source: str, campaign: str, purpose: str = "telemarketing", dial_mode: str = "auto") -> Dict[str, Any]:
         """Scrub a lead CSV (path on the box) against every list, consent and window rule. Read-only on the source file;
         records a scrub run in the evidence store. Returns counts, not the rows."""
-        scope_ok(actor, campaign)
+        require_campaign(actor, campaign)
         res = svc().scrub(source, campaign=campaign, purpose=purpose, dial_mode=dial_mode, actor=actor)
         return {k: v for k, v in res.items() if k not in ("clean_rows", "removed_rows")}
 
     def audit_pack(actor, since: str = "", until: str = "", campaign: str = "", mask_numbers: bool = True) -> Dict[str, Any]:
         """Build an audit pack (decisions, consent ledger, list versions, rule pack, chain proof, manifest) as a zip on the box."""
-        scope_ok(actor, campaign or None)
+        require_campaign(actor, campaign)
         m = svc().audit_pack(since=since or None, until=until or None, campaign=campaign or None, mask_numbers=mask_numbers,
                              actor=actor.label())
         svc().audit(actor, "audit_pack", pack=m["pack"], zip=m["zip"])
@@ -117,6 +127,7 @@ def tools(ctx) -> List[ToolSpec]:
         token, then call again with the token. Takes effect in the gate immediately; appended to the hash-chained ledger."""
         s = svc()
         seller = seller or s.plane.gate.seller_for("")
+        require_seller(actor, seller)
         tok = _token(secret, actor.name, phone, seller, purpose, category, int(time.time() // CONFIRM_TTL))
         if confirm != tok:
             pre = s.plane.ledger.state(phone, seller, purpose, category).summary()
@@ -131,6 +142,7 @@ def tools(ctx) -> List[ToolSpec]:
     def add_internal_dnc(actor, phone: str, scope: str = "*", reason: str = "request", confirm: str = "") -> Dict[str, Any]:
         """Add a number to the internal (company) DNC list. Two steps with a confirm token."""
         s = svc()
+        require_seller(actor, scope)
         tok = _token(secret, actor.name, "dnc", phone, scope, int(time.time() // CONFIRM_TTL))
         if confirm != tok:
             return {"preview": True, "phone": mask(phone), "scope": scope, "confirm_token": tok, "valid_seconds": CONFIRM_TTL}
@@ -156,7 +168,7 @@ def tools(ctx) -> List[ToolSpec]:
 
     def hopper_apply(actor, campaign: str, confirm: str = "") -> Dict[str, Any]:
         """Set status DNCL on the permanently-blocked hopper leads of a campaign (writes to VICIdial). Preview first, then confirm."""
-        scope_ok(actor, campaign)
+        require_campaign(actor, campaign)
         from .vicidial import apply_sweep, sweep
         rep = sweep(svc(), _backend(), campaign)
         tok = _token(secret, actor.name, "sweep", campaign, rep["permanent_blocks"], int(time.time() // CONFIRM_TTL))

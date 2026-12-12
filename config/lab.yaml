@@ -12,7 +12,7 @@ api:
   source: vicikit-lab
   timeout: 15
   retries: 1
-  method: GET
+  method: POST
 selenium:
   profile: default      # verified against this lab (2.14-969a)
   headless: true
