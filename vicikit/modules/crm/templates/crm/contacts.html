@@ -1,0 +1,13 @@
+{% extends "crm/_base.html" %}
+{% from "crm/_macros.html" import badge, stagebar, csrf with context %}
+{% block title %}Contacts{% endblock %}
+{% block crm %}
+<div class="page-head row-between"><h1>Contacts &amp; accounts</h1>
+<form method="get" class="rowform"><label>Search<input name="q" value="{{ q }}" placeholder="name, phone or e-mail"></label><button class="btn btn-primary btn-sm">Search</button></form></div>
+<div class="two"><div class="card"><h2>{{ 'Results' if q else 'Recently updated' }}</h2><div class="table-wrap"><table class="compact"><thead><tr><th>Name</th><th>Phones</th><th>Location</th><th>Account</th><th>Leads</th></tr></thead><tbody>
+{% for c in rows %}<tr><td>{{ c.name }}<div class="muted small">{{ c.email or '' }}</div></td><td class="nowrap">{% for p in c.phones %}{{ p.phone }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td><td>{{ c.city or '' }}{{ ', ' if c.city }}{{ c.state or '' }}</td>
+<td>{{ c.account.name if c.account else '' }}</td><td>{% for l in c.leads %}<a class="pill-s" href="{{ url_for('crm.lead', lead_id=l.id) }}">#{{ l.id }} {{ l.industry }} · {{ l.stage }}</a>{% endfor %}</td></tr>
+{% else %}<tr><td colspan="5" class="muted">No contacts match.</td></tr>{% endfor %}</tbody></table></div></div>
+<div class="card"><h2>Accounts</h2><div class="table-wrap"><table class="compact"><thead><tr><th>Name</th><th class="num">Contacts</th><th class="num">Leads</th></tr></thead><tbody>
+{% for a in accounts %}<tr><td>{{ a.name }}<div class="muted small">{{ a.industry or '' }} {{ a.kind }}</div></td><td class="num">{{ a.n_contacts }}</td><td class="num">{{ a.n_leads }}</td></tr>{% else %}<tr><td colspan="3" class="muted">No accounts yet. Households and companies group contacts.</td></tr>{% endfor %}</tbody></table></div></div></div>
+{% endblock %}

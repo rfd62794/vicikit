@@ -1,0 +1,14 @@
+# Points at the bundled mock server (python -m vicikit.mock.server --port 8099).
+# export VICI_MOCK_USER=6666 VICI_MOCK_PASS=1234
+client: mock
+server:
+  base_url: http://127.0.0.1:8099
+backend: api
+credentials: {user_env: VICI_MOCK_USER, pass_env: VICI_MOCK_PASS}
+selenium: {headless: true, artifacts_dir: artifacts/mock}
+defaults: {campaign_id: TESTCAMP, list_id: "101", state_dir: state/mock}
+jobs:
+  - {name: hopper-watch, type: hopper_watchdog, every: 1m, params: {campaign_id: TESTCAMP, min_leads: 5, action: reset}}
+  - {name: dial-balance, type: dial_level_balancer, every: 1m, params: {campaign_id: TESTCAMP, min_agents: 1}}
+  - {name: rotate-lists, type: list_rotation, every: 5m, params: {campaign_id: TESTCAMP, lists: ["101", "102"], min_dialable: 5}}
+  - {name: long-pauses, type: pause_monitor, every: 5m, params: {max_pause_seconds: 600, allowed_codes: [LUNCH]}}

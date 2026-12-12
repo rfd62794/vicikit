@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Inbound wallboard{% endblock %}
+{% block body %}
+<link rel="stylesheet" href="{{ url_for('inbound.static', filename='inbound.css') }}">
+<div class="ib-head">
+  <div class="page-head"><h1>Inbound wallboard</h1>
+    <div class="muted">Live from the <code>vicikit.event/1</code> bus · Asterisk 22 ACD · times in {{ tzname }} · <span id="refresh-state">live</span></div></div>
+  {% include "inbound/_filters.html" %}
+</div>
+<div id="live" data-refresh-url="{{ url_for('inbound.wallboard_live', window=win, tenant=ten or '') }}" data-refresh-seconds="{{ refresh }}">
+  {% include "inbound/_wallboard_body.html" %}
+</div>
+{% endblock %}

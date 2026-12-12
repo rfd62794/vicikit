@@ -1,0 +1,9 @@
+<form method="get" class="ib-filters" action="">
+  <label>Window
+    <select name="window" data-autosubmit>{% for k, v in windows %}<option value="{{ k }}" {{ 'selected' if k == win }}>{{ v }}</option>{% endfor %}</select></label>
+  <label>Business line
+    <select name="tenant" data-autosubmit><option value="">All</option>
+      {% for k, t in tenants_cfg.items() %}<option value="{{ k }}" {{ 'selected' if k == ten }}>{{ t.title }}</option>{% endfor %}</select></label>
+  {{ caller() if caller }}
+  <noscript><button class="btn btn-sm">Apply</button></noscript>
+</form>

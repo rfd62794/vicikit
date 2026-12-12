@@ -1,0 +1,28 @@
+name: solar_demo
+title: Residential solar (test fixture)
+vertical: home_services
+direction: {outbound: 0.8, inbound: 0.2}
+lab: {slot: 19, campaign_id: ISOLT}
+compliance: {ruleset: tcpa_telemarketing}
+statuses:
+  - {status: APPTSET, name: Site survey booked, stage: conversion, human_answered: true, customer_contact: true}
+  - {status: PROPOS, name: Proposal sent, stage: qualify, human_answered: true, customer_contact: true}
+  - {status: INSTAL, name: Contract signed, stage: conversion, human_answered: true, sale: true, customer_contact: true, completed: true}
+  - {status: RENTER, name: Renter or no roof access, stage: none, human_answered: true, unworkable: true, customer_contact: true, completed: true}
+  - {status: SOLCB, name: Callback requested, stage: callback, human_answered: true, scheduled_callback: true, customer_contact: true}
+  - {status: OPTOUT, name: Do not contact, stage: dnc, human_answered: true, dnc: true, customer_contact: true, completed: true}
+  - {status: BADNUM, name: Wrong number, stage: bad_data, unworkable: true, completed: true}
+funnel: {objective: appointment, contact: [APPTSET, PROPOS], qualify: [PROPOS], conversion: [INSTAL]}
+cadence:
+  speed_to_lead_sec: 60
+  max_attempts: 4
+  retry_minutes: {NA: 120, B: 30, SOLCB: 0}
+  callbacks: Confirm roof type and utility bill before the site survey
+lists:
+  - {tier: web, list_type: WEB_FRESH, name: Web leads, source: solar_web, share: 0.7, rank: [40, 90], age_days: [0, 5], consent_rate: 1.0, consent_type: pewc, cost_usd: [8, 40], mobile_rate: 0.8, sim: {human: 0.4, machine: 0.3, busy: 0.05, disconnected: 0.03, conversion: 0.05, dnc: 0.02, callback_interest: 0.1}}
+  - {tier: aged, list_type: AGED_90, name: Aged leads, source: aged_store, share: 0.3, rank: [5, 40], age_days: [30, 200], consent_rate: 0.6, consent_type: pewc, cost_usd: [1, 5], mobile_rate: 0.7, sim: {human: 0.2, machine: 0.3, busy: 0.05, disconnected: 0.1, conversion: 0.01, dnc: 0.05, callback_interest: 0.05}}
+crm_pipeline: [New lead, Contacted, Qualified, Survey booked, Proposal, Contract signed, Installed]
+generator:
+  fields:
+    roof: {type: choice, values: [shingle, tile, metal, flat], weights: [60, 15, 15, 10]}
+    monthly_bill_usd: {type: int, min: 90, max: 420}

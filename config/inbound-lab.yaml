@@ -1,0 +1,36 @@
+# Inbound call-center lab (FreePBX/Asterisk 22 pod, localhost only, synthetic data). Credentials: mode-600 file below.
+#   bash lab/inbound/up.sh            # pod + config + bridge
+#   vici -c config/inbound-lab.yaml dashboard
+client: inbound-lab
+server:
+  base_url: http://127.0.0.1:8099        # unused by the inbound module; the dialer core needs *a* backend (bundled mock)
+backend: api
+credentials: {user_env: VICI_MOCK_USER, pass_env: VICI_MOCK_PASS}
+secrets_file: /workspace/inbound-ivr-lab/credentials.env
+selenium: {headless: true, artifacts_dir: artifacts/inbound}
+defaults: {campaign_id: TESTCAMP, list_id: "101", state_dir: state/inbound}
+timezone: America/New_York
+dashboard:
+  title: Inbound Lab
+  host: 127.0.0.1
+  port: 8190
+  secret_env: IVR_DASH_SECRET
+  users:
+    - {user: admin, role: admin, pass_env: IVR_DASH_ADMIN_PASS}
+    - {user: viewer, role: viewer, pass_env: IVR_DASH_VIEWER_PASS}
+platform:
+  state_dir: state/inbound/platform
+  timezone: America/New_York
+modules:
+  inbound:
+    system: asterisk                 # call_id prefix: asterisk:<linkedid> (freepbx: when a FreePBX GUI manages the box)
+    ami_host: 127.0.0.1              # inside the lab pod; from the host use the forward 127.0.0.1:15038
+    ami_port: 5038
+    agi_port: 4574
+    callback_delay: 10
+    ami_dump: state/inbound/ami-events.jsonl   # raw capture of the AMI events the mapper reads (test fixtures); remove to disable
+    recording: true
+    hours: open                      # auto = real business hours; open|closed force the IVR clock (demo)
+    talk_min: 8                      # simulated agent talk time range (seconds)
+    talk_max: 25
+    blocked_ani: ["3125550166"]      # built-in demo blocklist behind the `preroute` gate (compliance replaces this)

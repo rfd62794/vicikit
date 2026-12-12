@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Users{% endblock %}
+{% block body %}
+<div class="page-head"><h1>Users</h1>
+  <div class="muted small">VICIdial users in your scope ({{ total }}). Changes are previewed, guarded (protected users, last active admin, level limits, your teams) and audited. Prefer <b>deactivate</b> to delete.</div></div>
+<form method="get" class="rangebar">
+  <input type="search" name="q" value="{{ q }}" placeholder="search id or name" aria-label="search">
+  <select name="team" aria-label="team"><option value="">all teams</option>{% for t in teams %}<option {{ 'selected' if t == team }}>{{ t }}</option>{% endfor %}</select>
+  <label class="small"><input type="checkbox" name="inactive" value="1" {{ 'checked' if show_inactive }}> include inactive</label>
+  <button class="btn btn-ghost btn-sm">Filter</button>
+</form>
+<section class="card">
+  <form method="post" action="{{ url_for('users_preview') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="bulk_deactivate">
+  <div class="table-wrap"><table>
+    <thead><tr>{% if is_admin %}<th></th>{% endif %}<th>User</th><th>Name</th><th>Team</th><th class="num">Level</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+    {% for u in users %}
+      <tr class="{{ 'dim' if not u.is_active }}">{% if is_admin %}<td><input type="checkbox" name="users" value="{{ u.user }}" aria-label="select {{ u.user }}"></td>{% endif %}
+        <td><b>{{ u.user }}</b></td><td>{{ u.full_name }}</td><td><a href="{{ url_for('team_page', group=u.user_group) }}">{{ u.user_group }}</a></td>
+        <td class="num">{{ u.user_level }}{% if u.user_level and u.user_level >= 8 %} <span class="badge lock">admin</span>{% endif %}</td>
+        <td>{% if u.is_active %}<span class="badge ok">active</span>{% else %}<span class="badge off">inactive</span>{% endif %}</td>
+        <td><a href="{{ url_for('user_page', user=u.user) }}">{{ 'Edit' if is_admin else 'View' }}</a></td></tr>
+    {% else %}<tr><td colspan="7" class="muted">No users match.</td></tr>{% endfor %}
+    </tbody></table></div>
+  {% if is_admin and users %}<div class="actions"><button class="btn btn-ghost btn-sm">Preview: deactivate selected</button></div>{% endif %}
+  </form>
+</section>
+{% if is_admin %}
+<div class="grid3">
+<section class="card"><h2>Add a user</h2>
+  <form method="post" action="{{ url_for('users_preview') }}" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="add">
+    <label>User ID <input name="user" required pattern="[A-Za-z0-9]{2,20}"></label>
+    <label>Full name <input name="full_name" required></label>
+    <label>Team <select name="user_group" required>{% for g in groups %}<option>{{ g }}</option>{% endfor %}</select></label>
+    <label>Level <select name="user_level">{% for l in range(1, 10) %}<option {{ 'selected' if l == 1 }}>{{ l }}</option>{% endfor %}</select></label>
+    <label>Phone login <input name="phone_login" placeholder="optional"></label>
+    <p class="muted small">A temporary password is generated on apply and shown once.</p>
+    <button class="btn btn-primary">Preview</button>
+  </form></section>
+<section class="card"><h2>Copy from a template user</h2>
+  <form method="post" action="{{ url_for('users_preview') }}" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="copy">
+    <label>Template <select name="source_user">{% for u in templates %}<option value="{{ u.user }}">{{ u.user }} · {{ u.full_name }} ({{ u.user_group }}, L{{ u.user_level }})</option>{% endfor %}</select></label>
+    <label>New user ID <input name="user" required pattern="[A-Za-z0-9]{2,20}"></label>
+    <label>Full name <input name="full_name" required></label>
+    <p class="muted small">Copies the template's team, level, campaign and permission settings (VICIdial copy_user).</p>
+    <button class="btn btn-primary">Preview</button>
+  </form></section>
+<section class="card"><h2>Bulk add (CSV)</h2>
+  <form method="post" action="{{ url_for('users_preview') }}" enctype="multipart/form-data" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="bulk">
+    <input type="file" name="csv_file" accept=".csv,text/csv" required aria-label="CSV file">
+    <p class="muted small">Columns: <code>user, full_name, user_level, user_group, phone_login, copy_from</code>. One preview for the whole file; temporary passwords are shown once after apply. <a href="{{ url_for('users_template') }}">Download a template</a>.</p>
+    <button class="btn btn-primary">Preview</button>
+  </form></section>
+</div>
+{% endif %}
+{% endblock %}

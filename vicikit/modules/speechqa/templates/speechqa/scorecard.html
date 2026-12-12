@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% from "speechqa/_macros.html" import style %}
+{% block title %}Scorecard · Speech QA{% endblock %}
+{% block body %}
+{{ style() }}
+<div class="page-head"><h1>{{ form.name }}</h1><div class="muted small">Pass mark {{ form.pass_mark|int }} · fuzzy-match threshold {{ form.threshold }} · generic and fictional (not any employer's script). Edit the YAML (<code>vicikit/modules/speechqa/forms/default.yaml</code> or <code>modules.speechqa.form</code>) to add forms per campaign.</div></div>
+<section class="card"><table class="compact"><thead><tr><th>Criterion</th><th>Type</th><th class="num">Weight</th><th>Flags</th><th>What it checks</th></tr></thead><tbody>
+{% for c in form.criteria %}<tr><td><b>{{ c.label }}</b></td><td>{{ c.kind }}</td><td class="num">{{ c.weight }}</td><td>{% if c.critical %}<span class="sq-tag critical">critical</span>{% endif %}{% if c.auto_fail %}<span class="sq-tag major">auto-fail</span>{% endif %}</td>
+<td class="small">{% if c.phrases %}{{ c.phrases[:6]|join(' · ') }}{% elif c.request_cues %}requests: {{ c.request_cues[:3]|join(' · ') }}{% elif c.ideal %}agent talk {{ (c.ideal[0]*100)|int }}–{{ (c.ideal[1]*100)|int }}%{% elif c.min_gap_seconds %}silence ≥ {{ c.min_gap_seconds }}s{% elif c.min_overlap_seconds %}overlap ≥ {{ c.min_overlap_seconds }}s{% else %}{{ c.kind }}{% endif %}{% if c.applies_to_list_types %} <span class="muted">({{ c.applies_to_list_types|join(', ') }} only)</span>{% endif %}</td></tr>{% endfor %}</tbody></table></section>
+{% endblock %}

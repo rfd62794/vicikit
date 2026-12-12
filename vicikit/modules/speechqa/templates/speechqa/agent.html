@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% from "speechqa/_macros.html" import style, score, pct, mark %}
+{% block title %}{{ d.agent }} · Speech QA{% endblock %}
+{% block body %}
+{{ style() }}
+<div class="page-head"><h1>{{ d.agent }} <span class="sq-h1s">{{ score(d.summary.avg_score) }}</span></h1>
+<div class="muted small">{{ d.summary.team }} · persona {{ d.summary.persona }} · {{ d.summary.calls }} calls · pass rate {{ pct(d.summary.pass_rate) }}</div></div>
+<div class="sq-2col"><section class="card"><h2>Score by day</h2>{{ trend_svg }}</section>
+<section class="card"><h2>Criteria pass rate</h2>{{ crit_svg }}</section></div>
+<div class="sq-2col"><section class="card"><h2>Coaching plan</h2>
+{% for it in d.coaching %}<div class="sq-tip"><span class="sq-tag {{ it.status }}">{{ it.status }}</span> <b>{{ it.criterion.replace('_',' ') }}</b> · {{ it.calls }} call(s)<div>{{ it.tip }}</div>{% if it.note %}<div class="muted small">{{ it.coach }}: {{ it.note }}</div>{% endif %}</div>
+{% else %}<p class="muted">Nothing queued.</p>{% endfor %}</section>
+<section class="card"><h2>Recent calls</h2><table class="compact"><tbody>
+{% for c in d.calls %}<tr><td><a href="{{ url_for('speechqa.call', call_id=c.call_id) }}">{{ c.call_id.split(':',1)[1] }}</a></td><td>{{ c.day }}</td><td>{{ c.list_type }}</td><td class="num">{{ score(c.score) }}</td><td class="num">{{ c.critical_flags or '' }}</td></tr>{% endfor %}</tbody></table></section></div>
+{% endblock %}

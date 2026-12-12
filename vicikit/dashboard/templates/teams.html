@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "_range.html" import pct, dur %}
+{% block title %}Teams{% endblock %}
+{% block body %}
+<div class="page-head"><h1>Teams <span class="muted">(VICIdial user groups)</span></h1>
+  <div class="muted small">A user group is a team: it sets which campaigns its users may work and is the unit for team reports. Last 28 days of performance where analytics is on.</div></div>
+{% if derived %}<div class="flash flash-info">This backend can't read user-group settings (Non-Agent API only): teams are derived from users, and allowed campaigns need a login with the admin UI fallback (Selenium).</div>{% endif %}
+<section class="card"><div class="table-wrap"><table>
+  <thead><tr><th>Team</th><th>Name</th><th class="num">Users</th><th>Allowed campaigns</th><th class="num">Calls</th><th class="num">Sales</th><th class="num">Conv %</th><th class="num">Util %</th><th></th></tr></thead>
+  <tbody>
+  {% for g in groups %}{% set r = roll.get(g.user_group, {}) %}
+    <tr><td><b>{{ g.user_group }}</b></td><td>{{ g.group_name }}</td><td class="num">{{ g.users if g.users is not none else '—' }}</td>
+      <td>{% if g.all_campaigns %}<span class="chip">ALL</span>{% elif g.extra.get('derived') %}<span class="muted small">unknown</span>{% else %}{% for c in g.allowed_campaigns %}<span class="chip">{{ c }}</span>{% else %}<span class="muted small">none</span>{% endfor %}{% endif %}</td>
+      <td class="num">{{ r.get('calls', '—') }}</td><td class="num">{{ r.get('sales', '—') }}</td><td class="num">{{ pct(r.get('conversion_rate')) }}</td><td class="num">{{ pct(r.get('utilization'), 1) }}</td>
+      <td><a href="{{ url_for('team_page', group=g.user_group) }}">{{ 'Manage' if is_admin else 'View' }}</a></td></tr>
+  {% else %}<tr><td colspan="9" class="muted">No teams in your scope.</td></tr>{% endfor %}
+  </tbody></table></div></section>
+{% if is_admin %}
+<section class="card"><h2>Create a team</h2>
+  <form method="post" action="{{ url_for('teams_preview') }}" class="rowform">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="create">
+    <label>Group ID <input name="group" required pattern="[A-Za-z0-9_]{2,20}"></label>
+    <label>Name <input name="group_name" required></label>
+    <fieldset class="checks"><legend class="small muted">Allowed campaigns</legend>
+      {% for c in campaigns %}<label class="small"><input type="checkbox" name="campaigns" value="{{ c }}"> {{ c }}</label>{% endfor %}</fieldset>
+    <button class="btn btn-primary">Preview</button>
+  </form></section>
+{% endif %}
+{% endblock %}

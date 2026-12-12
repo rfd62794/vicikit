@@ -1,0 +1,9 @@
+{% macro badge(status) -%}
+<span class="badge {{ {'open':'dry','won':'ok','lost':'off','dnc':'bad','bad':'bad'}.get(status,'off') }}">{{ status }}</span>
+{%- endmacro %}
+{% macro stagebar(stages, current, won, closed=False) -%}
+<ol class="crm-steps">{% for s in stages %}
+  <li class="{{ 'done' if loop.index0 < current }}{{ ' now' if loop.index0 == current and not closed }}{{ ' won' if loop.index0 == won }}"><span>{{ s }}</span></li>{% endfor %}
+</ol>
+{%- endmacro %}
+{% macro csrf() -%}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{%- endmacro %}

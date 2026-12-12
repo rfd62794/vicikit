@@ -1,0 +1,77 @@
+{% if snap.errors %}<div class="flash flash-error"><b>Some data could not be read:</b> {{ snap.errors|join(' · ') }}</div>{% endif %}
+<section class="kpis">
+  <div class="kpi"><div class="kpi-n">{{ snap.campaigns|selectattr('active','equalto','Y')|list|length }}<span>/{{ snap.campaigns|length }}</span></div><div class="kpi-l">campaigns active</div></div>
+  <div class="kpi"><div class="kpi-n">{{ snap.agents|length }}</div><div class="kpi-l">agents logged in</div>
+    <div class="kpi-s">{% for st, n in counts|dictsort %}<span class="st st-{{ st|lower }}">{{ st }} {{ n }}</span>{% endfor %}</div></div>
+  <div class="kpi"><div class="kpi-n">{{ hopper_total }}</div><div class="kpi-l">leads in hoppers</div></div>
+  <div class="kpi"><div class="kpi-n">{{ dialable }}</div><div class="kpi-l">dialable leads in active lists</div></div>
+</section>
+
+<section class="card">
+  <h2>Campaigns</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Campaign</th><th>Status</th><th>Dial method</th><th class="num">Dial level</th><th class="num">Hopper</th><th class="num">Hopper level</th><th>Active lists</th></tr></thead>
+    <tbody>
+    {% for c in snap.campaigns %}
+      {% set ls = snap.lists_for(c.campaign_id) %}
+      <tr>
+        <td><b>{{ c.campaign_id }}</b><div class="muted small">{{ c.campaign_name }}</div></td>
+        <td>{% if c.active == 'Y' %}<span class="badge ok">active</span>{% else %}<span class="badge off">inactive</span>{% endif %}
+            {% if c.campaign_id in settings.guardrails.protected_campaigns %}<span class="badge lock" title="do-not-touch">locked</span>{% endif %}</td>
+        <td>{{ c.dial_method }}</td>
+        <td class="num">{{ c.dial_level|val }}</td>
+        <td class="num">{{ snap.hopper.get(c.campaign_id)|val }}</td>
+        <td class="num">{{ c.hopper_level|val }}</td>
+        <td>{% for l in ls if l.active == 'Y' %}<span class="chip">{{ l.list_id }}</span>{% else %}<span class="muted">none</span>{% endfor %}</td>
+      </tr>
+    {% else %}<tr><td colspan="7" class="muted">No campaigns visible to this user.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+
+<div class="grid2">
+<section class="card">
+  <h2>Lists</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>List</th><th>Campaign</th><th>Active</th><th class="num">Leads</th><th class="num">New</th><th class="num">Dialable</th></tr></thead>
+    <tbody>
+    {% for l in snap.lists %}
+      <tr class="{{ 'dim' if l.active != 'Y' }}">
+        <td><b>{{ l.list_id }}</b><div class="muted small">{{ l.list_name }}</div></td>
+        <td>{{ l.campaign_id }}</td>
+        <td>{% if l.active == 'Y' %}<span class="badge ok">Y</span>{% else %}<span class="badge off">N</span>{% endif %}</td>
+        <td class="num">{{ l.all_leads_count|val }}</td><td class="num">{{ l.new_leads_count|val }}</td><td class="num">{{ l.dialable_count|val }}</td>
+      </tr>
+    {% else %}<tr><td colspan="6" class="muted">No lists configured (set dashboard.lists).</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+
+<section class="card">
+  <h2>Agents</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Agent</th><th>Campaign</th><th>Status</th><th>Lead</th><th class="num">Calls</th></tr></thead>
+    <tbody>
+    {% for a in snap.agents %}
+      <tr><td><b>{{ a.user }}</b><div class="muted small">{{ a.full_name }}</div></td><td>{{ a.campaign_id }}</td>
+        <td><span class="st st-{{ a.status|lower }}">{{ a.status }}</span>{% if a.pause_code %} <span class="muted small">{{ a.pause_code }}</span>{% endif %}</td>
+        <td>{{ a.lead_id if a.lead_id and a.lead_id != '0' else '' }}</td><td class="num">{{ a.calls_today|val }}</td></tr>
+    {% else %}<tr><td colspan="5" class="muted">No agents logged in.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+</div>
+
+<section class="card">
+  <h2>Recent automation runs</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>When</th><th>Job</th><th>Result</th><th>Summary</th></tr></thead>
+    <tbody>
+    {% for h in history %}
+      <tr><td class="nowrap">{{ h.ts|ts }}</td><td>{{ h.job }}{% if h.dry_run %} <span class="badge dry">dry-run</span>{% endif %}</td>
+        <td>{% if h.ok %}<span class="badge ok">ok</span>{% else %}<span class="badge bad">failed</span>{% endif %}</td><td>{{ h.summary }}</td></tr>
+    {% else %}<tr><td colspan="4" class="muted">No job runs yet.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+<div class="muted small">Backend: {{ snap.backend }} · snapshot {{ snap.ts|ts }}</div>

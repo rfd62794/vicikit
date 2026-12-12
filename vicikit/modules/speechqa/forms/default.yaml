@@ -1,0 +1,80 @@
+# Default QA scorecard (generic; no employer scripts). Weights are relative.
+# kinds: greeting | phrase | phrase_all | objections | prohibited | dnc | closing | sentiment | talk_listen | dead_air | interruptions
+name: Outbound QA v1
+pass_mark: 80
+threshold: 0.8            # fuzzy phrase match (0..1); tolerant of small-model ASR errors
+companies: ["Lakeview Home Energy", "Harbor Point Recovery"]
+criteria:
+  - id: greeting
+    label: Greeting (name + company)
+    kind: greeting
+    weight: 10
+    self_id: ["my name is", "this is", "i'm", "name's"]
+    window_seconds: 14
+  - id: recording_notice
+    label: Recording disclosure
+    kind: phrase
+    weight: 10
+    critical: true
+    within_seconds: 75
+    phrases: ["this call may be recorded", "call is being recorded", "recorded for quality", "recorded for quality and training"]
+  - id: mini_miranda
+    label: Debt-collection disclosure (demo mini-Miranda)
+    kind: phrase_all
+    weight: 15
+    critical: true
+    auto_fail: true
+    applies_to_list_types: [COLLECTIONS_DEMO]
+    within_seconds: 90
+    phrases: ["attempt to collect a debt", "information obtained will be used for that purpose"]
+  - id: objection_handling
+    label: Objection handling (acknowledge + respond)
+    kind: objections
+    weight: 20
+    objection_cues: ["not interested", "can't afford", "too expensive", "how much is this going to cost", "don't have time",
+                     "no time", "already had somebody", "already have someone", "how did you get my number",
+                     "where did you get my number", "where did you get this number", "call me back", "call me later",
+                     "not a good time", "can't pay", "no way i can pay", "don't think i owe", "doesn't look right"]
+    ack: ["i understand", "i hear you", "that's totally fair", "that makes sense", "i appreciate", "of course", "that's great"]
+    respond: ["can i ask", "would it help", "what if", "the good news", "many of our customers", "what time works",
+              "we can set up", "you have the right", "placed the account", "happy to note", "free"]
+  - id: prohibited_language
+    label: No prohibited / pressure language
+    kind: prohibited
+    weight: 15
+    critical: true
+    phrases: ["you need to decide right now", "that's not my problem", "i guarantee", "last chance", "you have to do this",
+              "whatever", "shut up", "stupid"]
+  - id: dnc_handling
+    label: Do-not-call request honored
+    kind: dnc
+    weight: 10
+    critical: true
+    auto_fail: true
+    request_cues: ["take me off your list", "don't call me again", "do not call list", "stop calling me", "remove my number"]
+    confirm: ["add your number to our do not call list", "added you to our do not call list", "won't get any more calls",
+              "won't receive further calls", "remove your number"]
+  - id: closing
+    label: Professional close
+    kind: closing
+    weight: 5
+    phrases: ["thank you for your time", "appreciate your time", "have a great day", "have a wonderful day"]
+  - id: sentiment
+    label: Customer sentiment / agent tone
+    kind: sentiment
+    weight: 5
+  - id: talk_listen
+    label: Talk / listen balance
+    kind: talk_listen
+    weight: 5
+    ideal: [0.35, 0.85]   # tuned for scripted outbound pitches (agent carries the call); tighten for service lines
+  - id: dead_air
+    label: Dead air
+    kind: dead_air
+    weight: 5
+    min_gap_seconds: 4.0
+  - id: interruptions
+    label: Talking over the customer
+    kind: interruptions
+    weight: 5
+    min_overlap_seconds: 0.5

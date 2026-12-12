@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}User {{ u.user }}{% endblock %}
+{% block body %}
+<div class="page-head"><h1>{{ u.user }} <span class="muted">· {{ u.full_name }}</span></h1>
+  <div class="muted small">Team <a href="{{ url_for('team_page', group=u.user_group) }}">{{ u.user_group }}</a> · level {{ u.user_level }} · {{ 'active' if u.is_active else 'inactive' }}{% if protected %} · <span class="badge lock">protected</span>{% endif %}</div></div>
+{% set dis = 'disabled' if (protected or not is_admin) else '' %}
+<div class="grid2">
+<section class="card"><h2>Details</h2>
+  <form method="post" action="{{ url_for('users_preview') }}" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="edit"><input type="hidden" name="user" value="{{ u.user }}">
+    <label>Full name <input name="full_name" value="{{ u.full_name }}" {{ dis }}></label>
+    <label>Team <select name="user_group" {{ dis }}>{% for g in groups %}<option {{ 'selected' if g == u.user_group }}>{{ g }}</option>{% endfor %}</select></label>
+    <label>Level <select name="user_level" {{ dis }}>{% for l in range(1, max_level + 1) %}{% if l < 8 or can_admin_level or l == u.user_level %}<option {{ 'selected' if l == u.user_level }}>{{ l }}</option>{% endif %}{% endfor %}</select></label>
+    <label>Active <select name="active" {{ dis }}>{% for v in ['Y','N'] %}<option {{ 'selected' if v == u.active }}>{{ v }}</option>{% endfor %}</select></label>
+    <label>Phone login <input name="phone_login" value="{{ u.phone_login or '' }}" {{ dis }}></label>
+    {% if is_admin and not protected %}<button class="btn btn-primary">Preview changes</button>{% endif %}
+  </form></section>
+<section class="card"><h2>Account actions</h2>
+  {% if is_admin and not protected %}
+  <form method="post" action="{{ url_for('users_preview') }}" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="user" value="{{ u.user }}">
+    <button class="btn btn-ghost" name="action" value="reset">Reset password…</button>
+    {% if u.is_active %}<button class="btn btn-ghost" name="action" value="deactivate">Deactivate…</button>{% else %}<button class="btn btn-ghost" name="action" value="activate">Re-activate…</button>{% endif %}
+  </form>
+  <p class="muted small">Reset generates a temporary password shown once after you confirm. Deactivating keeps all history and can be undone.</p>
+  <hr>
+  <form method="post" action="{{ url_for('users_preview') }}" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="user" value="{{ u.user }}">
+    <button class="btn btn-danger" name="action" value="delete">Delete permanently…</button>
+  </form>
+  <p class="muted small">Delete needs a typed confirmation on the next page and is refused for protected users and the last active admin.</p>
+  {% elif protected %}<p class="muted">This user is on the protected list (guardrails) and can't be changed here.</p>
+  {% else %}<p class="muted">Read-only (viewer).</p>{% endif %}
+</section>
+</div>
+<p><a href="{{ url_for('users_page') }}">← All users</a></p>
+{% endblock %}

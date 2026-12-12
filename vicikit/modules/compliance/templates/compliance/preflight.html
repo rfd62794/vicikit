@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% import "compliance/_macros.html" as m %}
+{% block title %}Campaign preflight{% endblock %}
+{% block body %}
+<div class="page-head"><h1>Campaign preflight</h1><div class="muted small">Is this VICIdial campaign safe to switch on? Reads the dialer (never writes) and runs a hopper sample through the same pre-dial gate.</div></div>
+{% if err %}<div class="flash flash-error">{{ err }}</div>{% endif %}
+<section class="card"><form method="post" class="rowform"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+ <label>Campaign<select name="campaign">{% for c in camps %}<option {{ 'selected' if res and res.campaign==c }}>{{ c }}</option>{% endfor %}</select></label><button class="btn btn-primary btn-sm">Run preflight</button></form></section>
+{% if res %}<section class="card"><h2>{{ res.campaign }} · {% if res.ready %}<span class="badge ok">READY</span>{% else %}<span class="badge bad">NOT READY</span>{% endif %}</h2>
+ <table><thead><tr><th>Check</th><th>Result</th><th>Detail</th></tr></thead><tbody>{% for c in res.checks %}<tr><td>{{ c.check }}</td><td><span class="badge {{ {'pass':'ok','warn':'dry','block':'bad'}.get(c.result,'off') }}">{{ c.result }}</span></td><td class="small">{{ c.detail }}</td></tr>{% endfor %}</tbody></table></section>{% endif %}
+{% if rep %}<section class="card"><h2>Hopper sweep <span class="muted small">{{ rep.hopper }} leads in the hopper</span></h2>
+ <p>{{ rep.permanent_blocks }} permanently blocked {% for k, n in rep.by_permanent_reason.items() %}{{ m.reason(k) }} {{ n }} {% endfor %}{% if rep.timing_only %}<span class="muted small">· timing only: {{ rep.timing_only }}</span>{% endif %}</p>
+ {% if rep.leads %}<div class="table-wrap"><table><thead><tr><th>Lead</th><th>List</th><th>Number</th><th>Why</th></tr></thead><tbody>{% for l in rep.leads[:15] %}<tr><td>{{ l.lead_id }}</td><td>{{ l.list_id }}</td><td>{{ l.phone }}</td><td>{% for r in l.reasons %}{{ m.reason(r) }} {% endfor %}</td></tr>{% endfor %}</tbody></table></div>
+ <p class="muted small">Applying the sweep (status DNCL) is a write to VICIdial: use the MCP tool <code>compliance_hopper_apply</code> or <code>vici compliance sweep --apply</code> (both preview and confirm).</p>{% endif %}</section>{% endif %}
+{% endblock %}

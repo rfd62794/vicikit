@@ -1,0 +1,11 @@
+{% extends "crm/_base.html" %}
+{% from "crm/_macros.html" import badge, stagebar, csrf with context %}
+{% block title %}Pipeline{% endblock %}
+{% block crm %}
+<div class="page-head row-between"><div><h1>Pipeline: {{ industry }}</h1><div class="muted">{{ b.pipeline.stages|length }} stages · won = <b>{{ b.pipeline.stages[b.pipeline.won_index] }}</b>
+  · closed: {% for k, v in b.closed.items() %}<span class="chip">{{ k }} {{ v }}</span>{% else %}none{% endfor %}</div></div>
+  <form method="get" class="rowform"><label>Industry<select name="industry" data-autosubmit>{% for i in industries %}<option value="{{ i.name }}" {{ 'selected' if i.name == industry }}>{{ i.name }}{% if i.leads %} ({{ i.leads }}){% endif %}</option>{% endfor %}</select></label></form></div>
+<div class="board">{% for col in b.columns %}<div class="col {{ 'wonc' if col.kind == 'won' }}"><h3>{{ col.stage }}</h3><div class="tot">{{ col.n }} lead{{ '' if col.n == 1 else 's' }}{% if col.value %} · ${{ '{:,.0f}'.format(col.value) }}{% endif %}</div>
+  {% for l in col.leads %}<div class="kcard"><a href="{{ url_for('crm.lead', lead_id=l.id) }}">{{ l.name }}</a><div class="m"><span>{{ l.disposition or l.tier or '' }}</span><span class="score {{ 'hi' if l.score >= 70 else 'mid' if l.score >= 40 }}">{{ '%.0f'|format(l.score) }}</span></div></div>{% endfor %}
+  {% if col.n > col.leads|length %}<div class="muted small">+ {{ col.n - col.leads|length }} more · <a href="{{ url_for('crm.leads', industry=industry, stage=col.stage) }}">list</a></div>{% endif %}</div>{% endfor %}</div>
+{% endblock %}

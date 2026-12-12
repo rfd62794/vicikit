@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Confirm changes{% endblock %}
+{% block body %}
+<div class="page-head"><h1>Review and confirm</h1>
+  <div class="muted small">{{ plan.changes|length }} change(s) from <b>{{ plan.source }}</b>. Nothing has been sent yet. Guardrails passed; they are checked again when you apply.</div></div>
+<section class="card">
+  <div class="table-wrap"><table class="diff">
+    <thead><tr><th>What</th><th>Before</th><th></th><th>After</th></tr></thead>
+    <tbody>
+    {% for c in plan.changes %}
+      <tr><td>{{ c.label or (c.kind ~ ' ' ~ c.target ~ ' ' ~ c.field) }}</td>
+        <td class="before">{{ c.before|val }}</td><td class="arrow">→</td><td class="after">{{ c.after|val }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% if plan.note %}<p class="muted small">Note: {{ plan.note }}</p>{% endif %}
+</section>
+{% if plan.explain %}<section class="card subtle"><h2>Why</h2><ul class="why">
+  {% for line in plan.explain %}<li>{{ line }}</li>{% endfor %}</ul></section>{% endif %}
+{% if plan.secrets is defined and plan.changes|selectattr('field','in',['create','copy','reset_password'])|list %}
+<div class="flash flash-info">A temporary password is generated when you apply and shown once on the next page. It is never written to the audit log.</div>{% endif %}
+<div class="actions">
+  <form method="post" action="{{ url_for('plan_apply', plan_id=plan.id) }}" class="inline confirm-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="confirm"><input type="checkbox" name="confirm" value="yes" required> I have checked this diff and want to apply it to the live dialer</label>
+    {% if plan.typed_confirm %}<label class="confirm danger">This permanently deletes something. Type <code>{{ plan.typed_confirm }}</code> to confirm:
+      <input type="text" name="typed_confirm" autocomplete="off" required pattern="{{ plan.typed_confirm }}" class="w-mid"></label>{% endif %}
+    <button class="btn btn-danger">Apply {{ plan.changes|length }} change(s)</button>
+  </form>
+  <form method="post" action="{{ url_for('plan_cancel', plan_id=plan.id) }}" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="btn btn-ghost">Cancel</button>
+  </form>
+</div>
+{% endblock %}

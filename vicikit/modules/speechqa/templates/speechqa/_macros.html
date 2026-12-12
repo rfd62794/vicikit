@@ -1,0 +1,4 @@
+{% macro style() %}<link rel="stylesheet" href="{{ url_for('speechqa.static', filename='speechqa.css') }}">{% endmacro %}
+{% macro score(s) %}{% if s is none %}<span class="sq-na">n/a</span>{% else %}<span class="sq-score {{ s|score_class }}">{{ '%.0f'|format(s) }}</span>{% endif %}{% endmacro %}
+{% macro pct(v) %}{% if v is none %}<span class="sq-na">n/a</span>{% else %}{{ '%.0f'|format(v*100) }}%{% endif %}{% endmacro %}
+{% macro mark(p) %}{% if p is none %}<span class="sq-na">n/a</span>{% elif p %}<span class="sq-pass">✓ pass</span>{% else %}<span class="sq-fail">✗ fail</span>{% endif %}{% endmacro %}

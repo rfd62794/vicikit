@@ -1,0 +1,17 @@
+{% extends "crm/_base.html" %}
+{% from "crm/_macros.html" import badge, stagebar, csrf with context %}
+{% block title %}Callbacks{% endblock %}
+{% block crm %}
+<div class="page-head row-between"><div><h1>Callbacks</h1><div class="muted">Scheduled by agents, abandoned inbound calls and virtual-hold requests. Placing one runs the compliance pre-dial check first.</div></div>
+<form method="get" class="rowform"><label>Status<select name="status" data-autosubmit>{% for s in ['pending','done','missed','canceled','all'] %}<option {{ 'selected' if s == status }}>{{ s }}</option>{% endfor %}</select></label>
+<label>Owner<input name="owner" value="{{ owner or '' }}" placeholder="agent id"></label><button class="btn btn-sm">Filter</button></form></div>
+<div class="card"><div class="table-wrap"><table><thead><tr><th>Due</th><th>Lead</th><th>Industry</th><th>Kind</th><th>Owner</th><th>Note</th><th>Status</th><th></th></tr></thead><tbody>
+{% for c in rows %}<tr><td class="nowrap {{ 'bad' if c.overdue }}">{{ c.due }}{% if c.overdue %} <span class="badge bad">overdue</span>{% endif %}</td>
+<td><a href="{{ url_for('crm.lead', lead_id=c.lead_id) }}">{{ c.name }}</a> <span class="muted small">{{ c.phone }}</span></td><td>{{ c.industry }}</td><td>{{ c.kind }}{% if c.personal %} <span class="badge lock">personal</span>{% endif %}</td><td>{{ c.owner or 'any' }}</td><td class="small">{{ c.note or '' }}</td>
+<td><span class="badge {{ 'dry' if c.status == 'pending' else 'ok' if c.status == 'done' else 'off' }}">{{ c.status }}</span></td>
+<td class="nowrap">{% if is_admin and c.status == 'pending' %}
+<form method="post" action="{{ url_for('crm.callback_action', cb_id=c.id, action='place') }}" class="inline">{{ csrf() }}<button class="btn btn-primary btn-sm">☎ Place</button></form>
+<form method="post" action="{{ url_for('crm.callback_action', cb_id=c.id, action='done') }}" class="inline">{{ csrf() }}<button class="btn btn-ghost btn-sm">Done</button></form>
+<form method="post" action="{{ url_for('crm.callback_action', cb_id=c.id, action='cancel') }}" class="inline">{{ csrf() }}<button class="btn btn-ghost btn-sm">Cancel</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">No callbacks.</td></tr>{% endfor %}</tbody></table></div></div>
+{% endblock %}

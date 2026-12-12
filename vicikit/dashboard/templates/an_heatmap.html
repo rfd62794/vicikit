@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "_range.html" import range_form, pct %}
+{% block title %}Heatmaps{% endblock %}
+{% block body %}
+<div class="page-head"><h1>Heatmap · {{ metrics[metric] }}</h1>
+  <div class="muted small">Darker = higher. Hover a cell for its dial count; thin cells (few dials) are noisy - that's what the balancer's smoothing is for.</div></div>
+{{ range_form(rng, since, until, {'metric': metric, 'rows': rows, 'cols': cols}) }}
+<form method="get" class="rangebar">
+  <input type="hidden" name="days" value="{{ rng.days }}">{% if rng.since %}<input type="hidden" name="since" value="{{ rng.since }}"><input type="hidden" name="until" value="{{ rng.until }}">{% endif %}
+  <label class="small">Metric <select name="metric" data-autosubmit>{% for k, v in metrics.items() %}<option value="{{ k }}" {{ 'selected' if k == metric }}>{{ v }}</option>{% endfor %}</select></label>
+  <label class="small">Rows <select name="rows" data-autosubmit>{% for k, v in [('list','List'),('campaign','Campaign'),('dow','Day of week')] %}<option value="{{ k }}" {{ 'selected' if k == rows }}>{{ v }}</option>{% endfor %}</select></label>
+  <label class="small">Columns <select name="cols" data-autosubmit>{% for k, v in [('hour','Hour of day'),('dow','Day of week')] %}<option value="{{ k }}" {{ 'selected' if k == cols }}>{{ v }}</option>{% endfor %}</select></label>
+  <noscript><button class="btn btn-ghost btn-sm">Show</button></noscript>
+  <a class="btn btn-ghost btn-sm" href="{{ url_for('analytics_export', kind='heatmap', **request.args) }}">Export CSV</a>
+</form>
+<section class="card"><div class="table-wrap"><table class="heat">
+  <thead><tr><th></th>{% for c in hm.col_labels %}<th class="num">{{ c }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for r in grid %}<tr><th class="rowh">{{ r.label }}</th>{% for c in r.cells %}<td class="{{ c.cls }}" title="{{ c.n }} dials">{{ pct(c.v, 1 if metric not in ['conv_per_dial'] else 2) if c.v is not none else '' }}</td>{% endfor %}</tr>
+  {% else %}<tr><td class="muted">No data in this period.</td></tr>{% endfor %}</tbody></table></div>
+  <div class="legend small muted">low {% for i in range(10) %}<span class="h{{ i }} sw"></span>{% endfor %} high · range {{ pct(hm.min) }} – {{ pct(hm.max) }}</div></section>
+{% endblock %}

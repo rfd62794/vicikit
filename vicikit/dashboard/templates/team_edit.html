@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "_range.html" import pct, dur %}
+{% block title %}Team {{ g.user_group }}{% endblock %}
+{% block body %}
+<div class="page-head"><h1>Team {{ g.user_group }} <span class="muted">· {{ g.group_name }}</span></h1>
+  <div class="muted small">{{ members|length }} member(s){% if protected %} · <span class="badge lock">protected</span>{% endif %}</div></div>
+{% set dis = 'disabled' if (protected or not is_admin) else '' %}
+<div class="grid2">
+<section class="card"><h2>Settings</h2>
+  <form method="post" action="{{ url_for('teams_preview') }}" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="edit"><input type="hidden" name="group" value="{{ g.user_group }}">
+    <label>Name <input name="group_name" value="{{ g.group_name }}" {{ dis }}></label>
+    {% if not g.extra.get('derived') %}<input type="hidden" name="campaigns_shown" value="1">
+    <fieldset class="checks"><legend class="small muted">Allowed campaigns (what this team's users may log in to)</legend>
+      {% for c in campaigns %}<label class="small"><input type="checkbox" name="campaigns" value="{{ c }}" {{ 'checked' if c in g.allowed_campaigns }} {{ dis }}> {{ c }}</label>{% endfor %}
+      {% for c in g.allowed_campaigns if c not in campaigns %}<input type="hidden" name="campaigns" value="{{ c }}"><span class="chip" title="outside your scope - kept">{{ c }}</span>{% endfor %}
+    </fieldset>{% else %}<p class="muted small">Allowed campaigns can't be read with this backend.</p>{% endif %}
+    {% if is_admin and not protected %}<button class="btn btn-primary">Preview changes</button>{% endif %}
+  </form></section>
+<section class="card"><h2>Add members</h2>
+  {% if is_admin and not protected %}
+  <form method="post" action="{{ url_for('teams_preview') }}" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="add_members"><input type="hidden" name="group" value="{{ g.user_group }}">
+    <label>User IDs (space or comma separated) <input name="add_users" required></label>
+    <button class="btn btn-ghost">Preview move into {{ g.user_group }}</button>
+  </form>
+  <hr>
+  <form method="post" action="{{ url_for('teams_preview') }}" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="group" value="{{ g.user_group }}">
+    <button class="btn btn-danger" name="action" value="delete" {{ 'disabled' if members }}>Delete team…</button>
+    {% if members %}<span class="muted small">move its members out first</span>{% endif %}
+  </form>{% else %}<p class="muted">Read-only.</p>{% endif %}
+</section>
+</div>
+<section class="card"><h2>Members</h2>
+  <form method="post" action="{{ url_for('teams_preview') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="move"><input type="hidden" name="group" value="{{ g.user_group }}">
+  <div class="table-wrap"><table>
+    <thead><tr>{% if is_admin %}<th></th>{% endif %}<th>User</th><th>Name</th><th class="num">Level</th><th>Status</th>{% if stats is not none %}<th class="num">Calls (28d)</th><th class="num">Sales</th><th class="num">Conv %</th><th class="num">Util %</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for u in members %}{% set s = (stats or {}).get(u.user, {}) %}
+      <tr class="{{ 'dim' if not u.is_active }}">{% if is_admin %}<td><input type="checkbox" name="users" value="{{ u.user }}" aria-label="select {{ u.user }}"></td>{% endif %}
+        <td><a href="{{ url_for('user_page', user=u.user) }}"><b>{{ u.user }}</b></a></td><td>{{ u.full_name }}</td><td class="num">{{ u.user_level }}</td>
+        <td>{% if u.is_active %}<span class="badge ok">active</span>{% else %}<span class="badge off">inactive</span>{% endif %}</td>
+        {% if stats is not none %}<td class="num">{{ s.get('calls', '—') }}</td><td class="num">{{ s.get('sales', '—') }}</td><td class="num">{{ pct(s.get('conversion_rate')) }}</td><td class="num">{{ pct(s.get('utilization'), 1) }}</td>{% endif %}</tr>
+    {% else %}<tr><td colspan="9" class="muted">No members.</td></tr>{% endfor %}
+    </tbody></table></div>
+  {% if is_admin and members and others %}<div class="actions"><label class="small">Move selected to <select name="to_group">{% for o in others %}<option>{{ o }}</option>{% endfor %}</select></label> <button class="btn btn-ghost btn-sm">Preview move</button></div>{% endif %}
+  </form>
+</section>
+<p><a href="{{ url_for('teams_page') }}">← All teams</a></p>
+{% endblock %}

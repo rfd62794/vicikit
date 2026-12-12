@@ -1,0 +1,57 @@
+{% extends "crm/_base.html" %}
+{% from "crm/_macros.html" import badge, stagebar, csrf with context %}
+{% block title %}Lead {{ l.id }}{% endblock %}
+{% set c = l.contact %}
+{% block crm %}
+<div class="page-head row-between">
+  <div><h1>{{ c.name }} {{ badge(l.status) }} {% if l.dnc %}<span class="badge bad">DNC</span>{% endif %}</h1>
+    <div class="muted">Lead #{{ l.id }} · {{ preset.title|default(l.industry) }} · {{ l.campaign or 'no campaign' }}{% if l.tier %} · tier {{ l.tier }}{% endif %}{% if l.source %} · {{ l.source }}{% endif %}</div></div>
+  <div>
+    {% if pre.allowed and not pre.no_gate %}<span class="dial-ok">✓ pre-dial check passes</span>
+    {% elif pre.allowed %}<span class="dial-gate">no compliance gate installed</span>
+    {% else %}<span class="dial-no">✕ cannot dial: {{ pre.reasons|join(', ') }}</span>{% endif %}
+    {% if is_admin %}<form method="post" action="{{ url_for('crm.lead_dial', lead_id=l.id) }}" class="inline">{{ csrf() }}<button class="btn btn-primary btn-sm" {{ 'disabled' if not pre.allowed }}>☎ Click to dial</button></form>{% endif %}
+  </div>
+</div>
+<div class="card">{{ stagebar(l.pipeline_def.stages, l.stage_idx, l.pipeline_def.won_index, l.status in ('lost','bad','dnc')) }}
+  <div class="small muted mt6">Pipeline <b>{{ l.pipeline_def.name }}</b> · stage <b>{{ l.stage }}</b>{% if l.status in ('lost','bad','dnc') %} (closed){% endif %}
+  {% if is_admin and l.status not in ('dnc','bad') %}· <form method="post" action="{{ url_for('crm.lead_stage', lead_id=l.id) }}" class="inline">{{ csrf() }}<select name="stage" data-autosubmit>{% for s in l.pipeline_def.stages %}<option {{ 'selected' if s == l.stage }}>{{ s }}</option>{% endfor %}</select> <noscript><button class="btn btn-sm">Move</button></noscript></form>{% endif %}</div></div>
+<div class="two">
+<div>
+  <div class="card"><div class="head-row"><h2>History</h2><span class="muted small">{{ tl|length }} events · {{ calls|length }} calls</span></div>
+  <ul class="tl">{% for a in tl %}<li><span class="w">{{ a.when }}</span>
+    <span class="ic">{{ '☎' if a.kind.startswith('call.') else '✔' if a.kind == 'disposition' else '⛔' if a.kind.startswith('compliance') else '➜' if a.kind == 'stage' else '✎' if a.kind == 'note' else '⏰' if a.kind.startswith('callback') else '●' }}</span>
+    <span class="{{ 'k-call' if a.kind.startswith('call.') or a.kind.startswith('dial') else 'k-disposition' if a.kind == 'disposition' else 'k-compliance' if a.kind.startswith('compliance') else 'k-stage' if a.kind == 'stage' }}">{{ a.summary }}
+      {% if a.agent %}<span class="muted small">· {{ a.agent }}</span>{% endif %}{% if a.call_id %}<span class="muted small"> · {{ a.call_id }}</span>{% endif %}</span></li>
+  {% else %}<li class="muted">No history yet.</li>{% endfor %}</ul></div>
+  {% if calls %}<div class="card"><h2>Calls</h2><div class="table-wrap"><table class="compact"><thead><tr><th>When</th><th>Call</th><th>Dir</th><th>Agent</th><th>Outcome</th><th class="num">Wait</th><th class="num">Talk</th><th>Dispo</th><th class="num">QA</th></tr></thead><tbody>
+  {% for k in calls %}<tr><td class="nowrap">{{ k.when }}</td><td class="small">{{ k.call_id }}</td><td>{{ k.direction }}</td><td>{{ k.agent or '' }}</td><td>{{ k.outcome or '' }}</td><td class="num">{{ k.wait if k.wait is not none else '' }}</td><td class="num">{{ k.talk if k.talk is not none else '' }}</td><td>{{ k.disposition or '' }}</td><td class="num">{{ k.qa_score if k.qa_score is not none else '' }}</td></tr>{% endfor %}</tbody></table></div></div>{% endif %}
+</div>
+<div>
+  <div class="card"><h2>Contact</h2><dl class="kv">
+    <dt>Phone</dt><dd>{% for p in c.phones %}{{ p.phone }} <span class="muted small">{{ p.kind }}</span>{% if not loop.last %}<br>{% endif %}{% endfor %}</dd>
+    <dt>E-mail</dt><dd>{{ c.email or '—' }}</dd><dt>Location</dt><dd>{{ c.city or '' }}{{ ', ' if c.city }}{{ c.state or '—' }} <span class="muted small">{{ c.tz or '' }}</span></dd>
+    {% if c.account %}<dt>Account</dt><dd>{{ c.account.name }}</dd>{% endif %}
+    <dt>Consent</dt><dd>{{ l.consent_type or 'none on file' }}</dd><dt>Owner</dt><dd>{{ l.owner or 'unassigned' }}</dd>
+    <dt>Score / value</dt><dd>{{ '%.0f'|format(l.score) }} · ${{ '{:,.0f}'.format(l.value) }}</dd><dt>Attempts</dt><dd>{{ l.attempts }} · contacts {{ l.contacts_made }}</dd>
+    <dt>Next action</dt><dd>{{ fmt(l.next_action_at) or '—' }}</dd></dl>
+    {% if l.fields %}<details class="mt8"><summary class="small muted">Industry data ({{ l.fields|length }} fields)</summary><dl class="kv mt6">{% for k, v in l.fields.items() %}{% if v not in (none, '') %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endif %}{% endfor %}</dl></details>{% endif %}</div>
+  {% if is_admin %}
+  <div class="card"><h2>Disposition</h2>
+    <form method="post" action="{{ url_for('crm.lead_disposition', lead_id=l.id) }}" class="stack">{{ csrf() }}
+      <label>Outcome<select name="code">{% for d in dispo %}<option value="{{ d.code }}" {{ 'selected' if d.code == l.disposition }}>{{ d.code }} · {{ d.name }} ({{ d.category }})</option>{% endfor %}</select></label>
+      <label>Note<input name="note" placeholder="what happened"></label>
+      <label>Callback at (for callback outcomes)<input type="datetime-local" name="callback_at"></label>
+      <label>Deal value $<input name="value" type="number" step="0.01" min="0" placeholder="optional"></label>
+      <button class="btn btn-primary">Save disposition</button></form></div>
+  <div class="card"><h2>Callback &amp; notes</h2>
+    <form method="post" action="{{ url_for('crm.lead_callback', lead_id=l.id) }}" class="stack">{{ csrf() }}
+      <label>When<input type="datetime-local" name="when" required></label><label>Owner<input name="owner" placeholder="agent id (blank = any)"></label>
+      <label class="confirm"><input type="checkbox" name="personal"> personal (only that agent)</label>
+      <label>Note<input name="note"></label><button class="btn btn-sm">Schedule callback</button></form>
+    <hr class="sep">
+    <form method="post" action="{{ url_for('crm.lead_note', lead_id=l.id) }}" class="stack">{{ csrf() }}<label>Note<input name="text" required></label><button class="btn btn-sm">Add note</button></form></div>
+  {% endif %}
+  {% if callbacks %}<div class="card"><h2>Callbacks</h2>{% for cb in callbacks %}<div class="small mb5">{{ fmt(cb.due_at) }} · <span class="badge {{ 'dry' if cb.status == 'pending' else 'off' }}">{{ cb.status }}</span> {{ cb.kind }} {{ cb.owner or '' }}</div>{% endfor %}</div>{% endif %}
+</div></div>
+{% endblock %}

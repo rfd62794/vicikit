@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Suppression lists{% endblock %}
+{% block body %}
+<div class="page-head"><h1>Suppression lists</h1><div class="muted small">Versioned: loading a list never overwrites the old one, so old decisions still point at the exact version they used. National DNC must be scrubbed at least every 31 days (16 CFR 310.4(b)(3)(iv)). All data here is synthetic.</div></div>
+<section class="card"><h2>Active versions</h2><div class="table-wrap"><table><thead><tr><th>Kind</th><th>Scope</th><th>Name</th><th>As of</th><th>Age</th><th class="num">Numbers</th><th>SHA-256</th></tr></thead><tbody>
+{% for v in active %}<tr><td>{{ v.kind }}</td><td>{{ v.scope }}</td><td>{{ v.name }}</td><td>{{ v.as_of }}</td><td>{{ v.age_days }} d {% if v.stale %}<span class="badge bad">stale</span>{% endif %}</td><td class="num">{{ '{:,}'.format(v.count) }}</td><td><code>{{ v.sha256[:12] }}</code></td></tr>
+{% else %}<tr><td colspan="7" class="muted">Nothing loaded yet.</td></tr>{% endfor %}</tbody></table></div></section>
+<div class="grid2">
+<section class="card"><h2>Internal (company) DNC <span class="muted small">{{ counts.get('internal_dnc', 0) }} numbers</span></h2>
+ <div class="table-wrap"><table><thead><tr><th>Number</th><th>Scope</th><th>Added</th><th>Reason</th></tr></thead><tbody>{% for r in internal %}<tr><td>{{ r.phone|c_mask }}</td><td>{{ r.scope }}</td><td>{{ r.added_at|c_when }}</td><td class="small">{{ r.reason }}</td></tr>{% else %}<tr><td colspan="4" class="muted">Empty.</td></tr>{% endfor %}</tbody></table></div>
+ {% if is_admin %}<form method="post" class="rowform"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="do" value="internal_dnc">
+  <label>Add number<input name="phone" placeholder="3055550142" required></label><label>Scope<input name="scope" value="*" size="10"></label><button class="btn btn-sm">Add to internal DNC</button></form>{% endif %}</section>
+<section class="card"><h2>Synthetic universe</h2><p class="muted small">Generates five list types (fresh web consent, aged consent, purchased, customers, callbacks), national + state DNC, a mock Reassigned Numbers Database, consent grants and revocations. 555 numbers only; nothing leaves this box.</p>
+ {% if is_admin %}<form method="post" class="rowform"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="do" value="seed"><label>Leads<input name="leads" value="3000" size="6"></label><button class="btn btn-primary btn-sm">Load synthetic data</button></form>{% else %}<p class="muted small">Admin only.</p>{% endif %}
+ <h2>Store</h2><p class="small">{% for k, n in counts.items() %}<span class="chip">{{ k }} {{ '{:,}'.format(n) }}</span>{% endfor %}</p></section></div>
+<section class="card"><h2>Version history</h2><div class="table-wrap"><table><thead><tr><th>#</th><th>Kind</th><th>Scope</th><th>As of</th><th>Loaded</th><th class="num">Numbers</th><th>Active</th></tr></thead><tbody>
+{% for v in history %}<tr><td>{{ v.id }}</td><td>{{ v.kind }}</td><td>{{ v.scope }}</td><td>{{ v.as_of }}</td><td>{{ v.loaded_at|c_when }}</td><td class="num">{{ '{:,}'.format(v.count) }}</td><td>{{ '●' if v.active else '' }}</td></tr>{% endfor %}</tbody></table></div></section>
+{% endblock %}

@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Error {{ code }}{% endblock %}
+{% block body %}
+<div class="page-head"><h1>{{ code }}</h1></div>
+<section class="card"><p>{{ message }}</p></section>
+<div class="actions"><a class="btn btn-primary" href="{{ url_for('dashboard') }}">Back to live view</a></div>
+{% endblock %}

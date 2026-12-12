@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "_range.html" import pct %}
+{% block title %}Balancer v2{% endblock %}
+{% block body %}
+<div class="page-head"><h1>Balancer v2 <span class="beta big">recommendations</span></h1>
+  <div class="muted small">Which lists to run this hour, their weights, and the dial level - from the trained list model (smoothed list × hour × weekday rates, recency-weighted). Nothing changes until you preview and confirm; guardrails (including the {{ settings.guardrails.max_drop_pct }}% drop ceiling) apply.</div></div>
+{% if err %}<div class="flash flash-error">{{ err }}</div>{% endif %}
+{% if active %}
+<section class="card subtle"><div class="head-row"><h2>Model {{ active.version }}</h2><span class="muted small">trained on data up to {{ active.as_of }} · half-life {{ active.params.half_life_days }} d · prior strength ×{{ active.params.strength }}</span></div>
+  {% if active.backtest %}<table class="compact"><thead><tr><th>Target</th><th class="num">Model MAE (pp)</th><th class="num">Naive MAE</th><th class="num">Log-loss gain</th><th class="num">Top-pick uplift (model)</th><th class="num">Top-pick uplift (naive)</th><th>Beats naive?</th></tr></thead>
+  <tbody>{% for t, s in active.backtest.items() %}<tr><td>{{ t }} per dial</td><td class="num">{{ pct(s.model.mae_rate_pp, 3) }}</td><td class="num">{{ pct(s.naive.mae_rate_pp, 3) }}</td><td class="num">{{ pct(s.logloss_improvement_pct) }}%</td><td class="num">{{ pct(s.model.top_pick_uplift_pct, 1) }}%</td><td class="num">{{ pct(s.naive.top_pick_uplift_pct, 1) }}%</td><td>{% if s.beats_naive %}<span class="badge ok">yes</span>{% else %}<span class="badge bad">no</span>{% endif %}</td></tr>{% endfor %}</tbody></table>
+  <p class="muted small">Rolling-origin backtest over recent weeks vs the naive baseline (each list's trailing 28-day rate - the end-of-day-report view). Top-pick uplift: how much better the list ranked first did than the average list dialed in the same hour.</p>{% endif %}
+</section>{% endif %}
+<form method="get" class="rangebar"><label class="small">Evaluate for <input type="datetime-local" name="at" value="{{ at }}"></label> <button class="btn btn-ghost btn-sm">Recompute</button> <span class="muted small">blank = now ({{ settings.timezone }})</span></form>
+{% for r in recs %}
+<section class="card">
+  <div class="head-row"><h2>{{ r.campaign_id }} · {{ r.weekday }} {{ '%02d'|format(r.hour) }}:00</h2>
+    <div>{% if r.drop_pct is not none %}<span class="badge {{ 'bad' if r.drop_pct >= settings.guardrails.max_drop_pct else 'ok' }}">drop {{ r.drop_pct }}% (30d)</span>{% endif %}
+    {% if is_admin %}{% set n = r.to_changes()|length %}<form method="post" action="{{ url_for('balancer_preview') }}" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="campaign" value="{{ r.campaign_id }}"><input type="hidden" name="at" value="{{ at }}">
+      <button class="btn btn-primary btn-sm" {{ 'disabled' if n == 0 }}>{{ 'Preview ' ~ n ~ ' change(s)' if n else 'No changes needed' }}</button></form>{% endif %}</div></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>List</th><th>Now</th><th>Recommend</th><th class="num">Weight</th><th class="num">{{ 'Sales' if r.objective != 'contact' else 'Contacts' }}/100 dials</th><th class="num">Conservative</th><th class="num">Contact %</th><th class="num">Dialable</th><th>Why</th></tr></thead>
+    <tbody>{% for l in r.lists %}
+      <tr class="{{ '' if l.recommend_active else 'dim' }}"><td><b>{{ l.list_id }}</b><div class="muted small">{{ l.name }}</div></td>
+        <td>{% if l.active_now %}<span class="badge ok">on</span>{% else %}<span class="badge off">off</span>{% endif %}</td>
+        <td>{% if 'activate' == l.action %}<span class="badge live">activate</span>{% elif l.action == 'deactivate' %}<span class="badge dry">deactivate</span>{% else %}<span class="muted small">{{ l.action }}</span>{% endif %}</td>
+        <td class="num">{{ (l.weight * 100)|round|int }}%</td><td class="num">{{ pct(l.score, 3) }}</td><td class="num">{{ pct(l.lcb, 3) }}</td><td class="num">{{ pct(l.contact_pct) }}</td>
+        <td class="num">{{ '{:,}'.format(l.dialable) if l.dialable is not none else '—' }}</td><td class="small why-cell">{{ l.reason }}</td></tr>{% endfor %}</tbody></table></div>
+  {% if r.dial_reason %}<p><b>Dial level:</b> {{ r.dial_reason }}</p>{% endif %}
+  {% for n in r.notes %}<p class="muted small">{{ n }}</p>{% endfor %}
+</section>
+{% else %}{% if not err %}<section class="card muted">No campaigns in your scope have model history yet.</section>{% endif %}{% endfor %}
+{% if versions %}<section class="card subtle"><h2>Model versions</h2><table class="compact"><thead><tr><th>Version</th><th>Trained</th><th>Data to</th><th>Promoted</th><th class="num">Sale log-loss vs naive</th></tr></thead>
+<tbody>{% for v in versions %}<tr><td><code>{{ v.version }}</code>{% if active and v.version == active.version %} <span class="badge ok">active</span>{% endif %}</td><td>{{ v.created }}</td><td>{{ v.as_of }}</td><td>{{ 'yes' if v.promoted else 'no' }}</td><td class="num">{{ pct((v.backtest or {}).get('sale', {}).get('logloss_improvement_pct')) }}%</td></tr>{% endfor %}</tbody></table>
+<p class="muted small">Retrained weekly by the <code>model_retrain</code> job; a new version is promoted only if it beats the naive baseline in its backtest.</p></section>{% endif %}
+{% endblock %}

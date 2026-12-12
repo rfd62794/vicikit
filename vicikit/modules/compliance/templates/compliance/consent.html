@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Consent{% endblock %}
+{% import "compliance/_macros.html" as m %}
+{% block body %}
+<div class="page-head row-between"><div><h1>Consent &amp; revocation</h1><div class="muted small">Append-only ledger. A revocation of telemarketing consent stops all telemarketing from that seller; revoking one informational category stops only that category (FCC 26-67, effective Nov 25, 2026). The gate honours it immediately; the outer limit is 10 business days.</div></div>
+ <div>{% if chain.ok %}<span class="badge ok">ledger chain intact · {{ chain.rows }} rows</span>{% else %}<span class="badge bad">chain broken</span>{% endif %}</div></div>
+<section class="card"><form method="get" class="rowform"><label>Look up a number<input name="phone" value="{{ phone }}" placeholder="3055550123"></label>
+ <label>Seller<select name="seller">{% for s in sellers %}<option {{ 'selected' if look and look.seller==s }}>{{ s }}</option>{% endfor %}</select></label><button class="btn btn-sm">Look up</button></form>
+{% if look %}<h2>{{ look.phone }} · {{ look.seller }}</h2>
+ <div class="grid2">{% for label, st in (('Telemarketing', look.tm), ('Informational', look.inf)) %}<div class="card subtle"><b>{{ label }}</b><br>
+  {% if st.revoked %}<span class="badge bad">revoked</span> ledger #{{ st.revoked.id }} · {{ st.revoked.purpose }}{{ ' / ' + st.revoked.category if st.revoked.category }} via {{ st.revoked.channel }} on {{ st.revoked.occurred_at|c_when }}
+  {% else %}{% for k, nm in (('pewc','written consent'),('pec','consent'),('ebr','EBR')) %}{% if st[k] %}<span class="badge ok">{{ nm }}</span> {{ st[k].consent_type }} {{ st[k].occurred_at|c_when }}{% if st[k].expires %} · expires {{ st[k].expires|c_when }}{% endif %}<br>{% endif %}{% endfor %}
+  {% if not (st.pewc or st.pec or st.ebr) %}<span class="badge off">no consent on file</span>{% endif %}{% endif %}
+  {% if st.expired_ebr %}<br><span class="badge dry">EBR expired</span> {{ st.expired_ebr.expires|c_when }}{% endif %}</div>{% endfor %}</div>
+ <div class="table-wrap"><table><thead><tr><th>#</th><th>Event</th><th>Type</th><th>Purpose</th><th>Channel</th><th>Occurred</th><th>Recorded</th><th>Evidence</th></tr></thead><tbody>
+ {% for e in look.events %}<tr><td>{{ e.id }}</td><td><span class="badge {{ 'ok' if e.event=='grant' else 'bad' }}">{{ e.event }}</span></td><td>{{ e.consent_type }}</td><td>{{ e.purpose }}{{ ' / ' + e.category if e.category }}</td><td>{{ e.channel }}</td><td>{{ e.occurred_at|c_when }}</td><td>{{ e.recorded_at|c_when }}</td><td class="small">{{ e.evidence }}</td></tr>
+ {% else %}<tr><td colspan="8" class="muted">No consent records for this number.</td></tr>{% endfor %}</tbody></table></div>{% endif %}</section>
+{% if is_admin %}<section class="card"><h2>Record an event</h2><form method="post" class="rowform"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+ <label>Number<input name="phone" value="{{ phone }}" required></label>
+ <label>Event<select name="event"><option value="revoke">revoke</option><option value="dnc_request">dnc_request</option><option value="grant">grant</option></select></label>
+ <label>Seller<select name="seller">{% for s in sellers %}<option>{{ s }}</option>{% endfor %}</select></label>
+ <label>Purpose<select name="purpose"><option>telemarketing</option><option>informational</option><option>all</option></select></label>
+ <label>Category<input name="category" size="10" placeholder="billing"></label>
+ <label>Grant type<select name="consent_type">{% for g in grant_types %}<option>{{ g }}</option>{% endfor %}</select></label>
+ <label>Channel<select name="channel">{% for c in channels %}<option {{ 'selected' if c=='agent' }}>{{ c }}</option>{% endfor %}</select></label>
+ <label>Evidence ref<input name="evidence" size="16"></label><button class="btn btn-primary btn-sm">Append to ledger</button></form></section>{% endif %}
+<div class="grid2"><section class="card"><h2>Revocation timeliness</h2><div class="table-wrap"><table><thead><tr><th>#</th><th>Number</th><th>Event</th><th>Received</th><th class="num">Biz days</th><th>SLA</th></tr></thead><tbody>
+ {% for r in sla %}<tr><td>{{ r.id }}</td><td>{{ r.phone|c_mask }}</td><td>{{ r.event }}:{{ r.purpose }}</td><td>{{ r.occurred_at|c_when }}</td><td class="num">{{ r.business_days }}</td><td><span class="badge {{ 'ok' if r.within_sla else 'bad' }}">{{ 'ok' if r.within_sla else 'late' }}</span></td></tr>{% else %}<tr><td colspan="6" class="muted">No revocations yet.</td></tr>{% endfor %}</tbody></table></div></section>
+ <section class="card"><h2>Consent age</h2>{% set mx = aging.values()|max or 1 %}<table><tbody>{% for k, n in aging.items() %}<tr><td>{{ k }}</td><td class="num">{{ n }}</td><td width="60%">{{ m.bar(n, mx, '#7a4fe0') }}</td></tr>{% endfor %}</tbody></table>
+ <p class="muted small">Older consent is riskier: aged leads are the likeliest to have been reassigned.</p></section></div>
+{% endblock %}

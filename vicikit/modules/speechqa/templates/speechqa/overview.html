@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "speechqa/_macros.html" import style, score, pct %}
+{% block title %}Speech QA{% endblock %}
+{% block body %}
+{{ style() }}
+<div class="page-head"><h1>Speech analytics &amp; QA coaching</h1>
+  <div class="muted small">100% of calls transcribed locally (<code>{{ ov.engine }}</code>), diarized, scored against <b>{{ form.name }}</b>; compliance phrases flagged and failures routed into a coaching queue. All calls here are synthetic text-to-speech.</div></div>
+<form method="get" class="sq-filter">
+  <label>Team<select name="team"><option value="">All</option>{% for t in agents|map(attribute='team')|unique|list %}<option {{ 'selected' if t == flt.team }}>{{ t }}</option>{% endfor %}</select></label>
+  <label>List type<select name="list_type"><option value="">All</option>{% for t in ['WEB_FRESH','AGED_90','COLD_PURCHASED','COLLECTIONS_DEMO'] %}<option {{ 'selected' if t == flt.list_type }}>{{ t }}</option>{% endfor %}</select></label>
+  <button class="btn btn-ghost btn-sm">Filter</button>
+  {% if is_admin %}</form><form method="post" action="{{ url_for('speechqa.process') }}" class="sq-filter"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-primary btn-sm" title="Score every call.recording.ready event not yet processed">Score new recordings</button>{% endif %}
+</form>
+<div class="sq-kpis">
+  <div class="sq-kpi"><span>Calls scored</span><b>{{ ov.calls }}</b><small>{{ ov.hours }} h of audio</small></div>
+  <div class="sq-kpi"><span>Avg QA score</span><b class="{{ ov.avg_score|score_cclass }}">{{ ov.avg_score if ov.avg_score is not none else '—' }}</b><small>pass mark {{ form.pass_mark|int }}</small></div>
+  <div class="sq-kpi"><span>Pass rate</span><b>{{ pct(ov.pass_rate) }}</b><small>calls ≥ pass mark, no auto-fail</small></div>
+  <div class="sq-kpi"><span>Critical flags</span><b class="sq-cb">{{ ov.flags.critical }}</b><small>{{ ov.flags.major }} major · {{ ov.auto_fails }} auto-fails</small></div>
+  <div class="sq-kpi"><span>Coaching queue</span><b>{{ ov.coaching.open + ov.coaching.assigned }}</b><small>{{ ov.coaching.done }} done{% if ov.coaching.completion is not none %} · {{ '%.0f'|format(ov.coaching.completion*100) }}%{% endif %}</small></div>
+  <div class="sq-kpi"><span>Speech accuracy</span><b>{% if ov.wer is not none %}{{ '%.0f'|format((1-ov.wer)*100) }}%{% else %}—{% endif %}</b><small>word accuracy vs script{% if ov.transcribe_sec %} · {{ ov.transcribe_sec }}s/call{% endif %}</small></div>
+</div>
+<div class="sq-2col">
+<section class="card"><h2>QA score trend</h2>{{ trend_svg }}<div class="muted small">Daily average score; dashed line = pass mark. Coaching starts closing the loop after day 3.</div></section>
+<section class="card"><h2>Criterion pass rates</h2>{{ crit_svg }}</section>
+</div>
+<div class="sq-2col">
+<section class="card"><div class="head-row"><h2>Agents</h2><a class="btn btn-ghost btn-sm" href="{{ url_for('speechqa.agents') }}">All agents</a></div>
+<table class="compact"><thead><tr><th>Agent</th><th>Persona</th><th class="num">Calls</th><th class="num">Avg</th><th class="num">Pass</th><th class="num">Flags</th><th class="num">Coaching</th></tr></thead><tbody>
+{% for a in agents %}<tr><td><a href="{{ url_for('speechqa.agent', agent=a.agent) }}"><b>{{ a.agent }}</b></a></td><td>{{ a.persona }}</td><td class="num">{{ a.calls }}</td><td class="num">{{ score(a.avg_score) }}</td><td class="num">{{ pct(a.pass_rate) }}</td><td class="num">{{ a.critical_flags or '' }}</td><td class="num">{{ a.open_coaching or '' }}</td></tr>{% endfor %}
+</tbody></table></section>
+<section class="card"><div class="head-row"><h2>Needs attention</h2><a class="btn btn-ghost btn-sm" href="{{ url_for('speechqa.calls', show='flagged') }}">Flagged calls</a></div>
+<table class="compact"><thead><tr><th>Call</th><th>Agent</th><th class="num">Score</th><th class="num">Crit.</th></tr></thead><tbody>
+{% for c in worst %}<tr><td><a href="{{ url_for('speechqa.call', call_id=c.call_id) }}">{{ c.call_id[4:] }}</a><div class="muted small">{{ c.list_type }} · {{ c.day }}</div></td><td>{{ c.agent }}</td><td class="num">{{ score(c.score) }}</td><td class="num">{{ c.critical_flags or '' }}</td></tr>{% endfor %}
+</tbody></table>
+<h2 class="sq-mt">Latest compliance flags</h2>
+{% for f in flags %}<div class="sq-ev"><span class="sq-tag critical">{{ crit_label.get(f.kind, f.kind) }}</span> <a href="{{ url_for('speechqa.call', call_id=f.call_id) }}">{{ f.agent }}</a> @ {{ f.t|qa_ts }} — {{ f.phrase or f.text[:70] }}</div>{% endfor %}
+</section></div>
+{% endblock %}

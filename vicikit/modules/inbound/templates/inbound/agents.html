@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Inbound agents{% endblock %}
+{% block body %}
+<link rel="stylesheet" href="{{ url_for('inbound.static', filename='inbound.css') }}">
+<div class="ib-head"><div class="page-head"><h1>Agents</h1><div class="muted">Roster, live state and handled calls (simulated agents answer on Local channels; a real softphone may register on 127.0.0.1)</div></div>
+  {% include "inbound/_filters.html" %}</div>
+<section class="card"><div class="table-wrap"><table>
+  <thead><tr><th>Agent</th><th>Business line</th><th>Skills (queues, in priority order)</th><th>State</th><th class="num">In state</th><th class="num">Handled</th><th></th><th class="num">AHT</th><th class="num">Talk time</th></tr></thead>
+  <tbody>{% for a in agents %}
+    <tr><td><b>{{ a.name }}</b><div class="muted small">ext {{ a.agent }}</div></td><td>{{ a.tenant }}</td>
+      <td>{% for q in a.queues %}<span class="chip">{{ q }}</span>{% endfor %}</td>
+      <td><span class="st st-{{ a.state }}">{{ a.state|replace('_',' ') }}{% if a.reason %}: {{ a.reason }}{% endif %}</span></td>
+      <td class="num">{{ a.in_state|dur if a.in_state is not none and a.state != 'logged_out' else '–' }}</td>
+      <td class="num">{{ a.handled }}</td><td>{{ hbar(a.handled, maxh, '#1f5eff', 110) }}</td>
+      <td class="num">{{ a.aht|dur }}</td><td class="num">{{ a.talk|dur }}</td></tr>
+  {% endfor %}</tbody></table></div></section>
+{% endblock %}

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Audit packs{% endblock %}
+{% block body %}
+<div class="page-head row-between"><div><h1>Audit packs</h1><div class="muted small">A zip you can hand to an auditor or client: decisions, consent ledger, revocation timeliness, list versions with hashes, the rule pack, abandon status, and a manifest with a SHA-256 of every file plus hash-chain proof. Numbers are masked by default.</div></div>
+ <div>{% if chains.ok %}<span class="badge ok">chains intact · {{ chains.decisions.rows }} + {{ chains.consent.rows }} rows</span>{% else %}<span class="badge bad">CHAIN BROKEN</span>{% endif %}</div></div>
+{% if is_admin %}<section class="card"><form method="post" class="rowform"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+ <label>Campaign<input name="campaign" placeholder="all" size="10"></label><label>Since<input name="since" placeholder="2026-12-01"></label><label>Until<input name="until" placeholder="2026-12-31"></label>
+ <label>Numbers<select name="mask"><option value="1">masked (305***0123)</option><option value="0">full</option></select></label><button class="btn btn-primary btn-sm">Build pack</button></form></section>{% endif %}
+<section class="card"><h2>Built packs</h2><table><thead><tr><th>File</th><th>Built</th><th class="num">Size</th><th></th></tr></thead><tbody>
+{% for p in packs %}<tr><td>{{ p.name }}</td><td>{{ p.at }}</td><td class="num">{{ (p.bytes/1024)|round(1) }} KB</td><td><a class="btn btn-ghost btn-sm" href="{{ url_for('compliance.audit_download', name=p.name[:-4]) }}">Download</a></td></tr>{% else %}<tr><td colspan="4" class="muted">None yet.</td></tr>{% endfor %}</tbody></table></section>
+{% endblock %}

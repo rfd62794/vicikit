@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% import "compliance/_macros.html" as m %}
+{% block title %}List scrub{% endblock %}
+{% block body %}
+<div class="page-head"><h1>List scrub</h1><div class="muted small">Run a lead file through the same rules as the live gate before it is loaded: invalid numbers, duplicates, internal/national/state DNC, consent, reassigned numbers, calling windows. Removed rows are never dialed.</div></div>
+{% if is_admin %}<section class="card"><form method="post" enctype="multipart/form-data" class="rowform"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+ <label>Campaign<input name="campaign" value="INSURE" required></label>
+ <label>Synthetic list<select name="list_type">{% for t in types %}<option>{{ t }}</option>{% endfor %}</select></label>
+ <label>…or upload CSV<input type="file" name="file" accept=".csv"></label>
+ <label>Purpose<select name="purpose">{% for p in purposes %}<option>{{ p }}</option>{% endfor %}</select></label>
+ <label>Dial mode<select name="dial_mode">{% for p in modes %}<option>{{ p }}</option>{% endfor %}</select></label>
+ <button class="btn btn-primary btn-sm">Scrub</button></form></section>{% endif %}
+{% if res %}<section class="card"><h2>{{ res.name }} → {{ res.campaign }}</h2>
+ <section class="kpis"><div class="kpi"><div class="kpi-n">{{ res.rows }}</div><div class="kpi-l">rows in</div></div><div class="kpi"><div class="kpi-n">{{ res.clean }}</div><div class="kpi-l">clean ({{ '%.0f'|format(100.0*res.clean/res.rows if res.rows else 0) }}%)</div></div><div class="kpi"><div class="kpi-n">{{ res.removed }}</div><div class="kpi-l">removed</div></div><div class="kpi"><div class="kpi-n">{{ res.callable_now }}</div><div class="kpi-l">callable right now</div></div></section>
+ <div class="grid2"><div><h2>Why rows were removed</h2><table><tbody>{% for k, n in res.by_reason.items()|sort(attribute=1, reverse=true) %}<tr><td>{{ m.reason(k) }}</td><td class="num">{{ n }}</td><td width="50%">{{ m.bar(n, res.removed) }}</td></tr>{% endfor %}</tbody></table></div>
+ <div><h2>By list type</h2><table><thead><tr><th>List type</th><th class="num">Rows</th><th class="num">Clean</th><th class="num">Clean %</th></tr></thead><tbody>{% for lt, d in res.by_list_type.items() %}<tr><td>{{ lt }}</td><td class="num">{{ d.rows }}</td><td class="num">{{ d.clean or 0 }}</td><td class="num">{{ '%.0f'|format(100.0*(d.clean or 0)/d.rows) }}%</td></tr>{% endfor %}</tbody></table></div></div>
+ <p class="muted small">Input sha256 <code>{{ res.sha256_in[:16] }}</code> · clean set <code>{{ res.sha256_clean[:16] }}</code> · rule pack {{ res.rulepack }}</p></section>{% endif %}
+<section class="card"><h2>Recent scrub runs</h2><div class="table-wrap"><table><thead><tr><th>#</th><th>When</th><th>Campaign</th><th>Source</th><th class="num">Rows</th><th class="num">Clean</th><th class="num">Removed</th><th>By</th></tr></thead><tbody>
+{% for r in runs %}<tr><td>{{ r.id }}</td><td>{{ r.at|c_when }}</td><td>{{ r.campaign }}</td><td class="small">{{ r.name[:40] }}</td><td class="num">{{ r.rows }}</td><td class="num">{{ r.clean }}</td><td class="num">{{ r.removed }}</td><td class="small">{{ r.actor }}</td></tr>{% else %}<tr><td colspan="8" class="muted">No runs yet.</td></tr>{% endfor %}</tbody></table></div></section>
+{% endblock %}

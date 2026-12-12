@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Inbound lab{% endblock %}
+{% block body %}
+<link rel="stylesheet" href="{{ url_for('inbound.static', filename='inbound.css') }}">
+<div class="page-head"><h1>Lab &amp; topology</h1><div class="muted">Localhost-only Asterisk 22 pod · fake carrier (the box dials itself) · fictional 555-01xx numbers · no real phone network</div></div>
+<div class="ib-two">
+<section class="card"><h2>Bridge health</h2>
+  {% if hb %}<table>
+    <tr><th>AMI connected</th><td>{% if hb.ami_connected %}<span class="badge good">yes</span>{% else %}<span class="badge bad">no</span>{% endif %}</td></tr>
+    <tr><th>Heartbeat</th><td>{{ hb.age|dur }} ago {% if hb.age > 15 %}<span class="badge bad">stale</span>{% endif %}</td></tr>
+    <tr><th>Events published</th><td>{{ hb.published }}</td></tr><tr><th>AGI hooks served</th><td>{{ hb.agi_served }}</td></tr>
+    <tr><th>AMI events in / out / ignored</th><td>{{ hb.mapper.events_in }} / {{ hb.mapper.events_out }} / {{ hb.mapper.ignored }}</td></tr>
+  </table>{% else %}<div class="muted">The bridge is not running (<code>bash lab/inbound/up.sh</code>). The dashboard still shows everything already on the bus.</div>{% endif %}
+  <div class="muted small mt8">Call events on the bus: {{ events }}</div>
+  <h2 class="mt14">Gates (synchronous decisions)</h2>
+  {% for g, hs in gates.items() %}<div><code>{{ g }}</code> → {{ hs|join(', ') }}</div>{% else %}<div class="muted">No gate handlers registered.</div>{% endfor %}
+  <div class="muted small">The <code>preroute</code> gate runs from the dialplan through FastAGI before an inbound call is routed; <code>prerecord</code> before recording starts. The compliance module plugs in here.</div>
+</section>
+<section class="card"><h2>Synthetic history</h2>
+  <p class="muted">Fill the bus with days of plausible traffic from an in-process ACD model (<code>system=sim</code>). Real lab calls are <code>system=asterisk</code>.</p>
+  <form method="post" action="{{ url_for('inbound.simulate') }}" class="rowform"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Days<input class="w-num" type="number" name="days" value="2" min="1" max="14"></label>
+    <label>Seed<input class="w-num" type="number" name="seed" value="7"></label>
+    <button class="btn btn-primary" data-confirm="Add synthetic sim events to the bus?">Generate</button></form>
+  <h2 class="mt14">Module config</h2><pre class="small">{{ cfg|tojson(indent=1) }}</pre>
+</section></div>
+<section class="card"><h2>Business lines, numbers and IVRs</h2><div class="table-wrap"><table>
+  <thead><tr><th>Line</th><th>Industry</th><th>DIDs</th><th>Hours</th><th>IVR</th><th>Queues</th></tr></thead><tbody>
+  {% for k, t in tenants_cfg.items() %}<tr><td><b>{{ t.title }}</b><div class="muted small">{{ k }}</div></td><td>{{ t.industry }}</td>
+    <td>{% for d, kind in t.dids.items() %}<div>{{ d|phone }} <span class="chip">{{ kind }}</span></div>{% endfor %}</td><td>{{ t.hours }}</td><td><code>{{ t.ivr }}</code></td>
+    <td>{% for q in t.queues %}<span class="chip">{{ q }}</span>{% endfor %}</td></tr>{% endfor %}</tbody></table></div></section>
+{% endblock %}

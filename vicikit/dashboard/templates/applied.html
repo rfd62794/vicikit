@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Applied{% endblock %}
+{% block body %}
+<div class="page-head"><h1>{% if plan.status == 'applied' %}Applied{% else %}Applied with errors{% endif %}</h1>
+  <div class="muted small">Each change below is in the audit log with before/after values.</div></div>
+<section class="card"><div class="table-wrap"><table class="diff">
+  <thead><tr><th>What</th><th>Before</th><th>Requested</th><th>Now on the dialer</th><th>Result</th><th>VICIdial login</th></tr></thead>
+  <tbody>
+  {% for c in plan.changes %}{% set r = plan.results[loop.index0] if loop.index0 < plan.results|length else {} %}
+    <tr><td>{{ c.label }}</td><td class="before">{{ c.before|val }}</td><td>{{ c.after|val }}</td><td class="after">{{ r.get('after_actual')|val }}</td>
+      <td>{% if r.get('ok') %}<span class="badge ok">ok</span>{% else %}<span class="badge bad">failed</span> <span class="small">{{ r.get('error') }}</span>{% endif %}</td>
+      <td class="small muted">{{ r.get('login') }}</td></tr>
+  {% endfor %}
+  </tbody></table></div></section>
+{% if temp_passwords %}<section class="card secret-box"><h2>Temporary passwords - shown once</h2>
+  <p class="muted small">Copy these now and hand them over securely. They are not stored, logged or shown again; use "Reset password" to issue a new one.</p>
+  <table class="diff"><tbody>{% for u, pw in temp_passwords.items() %}<tr><td><b>{{ u }}</b></td><td><code class="pw">{{ pw }}</code></td></tr>{% endfor %}</tbody></table></section>{% endif %}
+<div class="actions"><a class="btn btn-primary" href="{{ url_for('dashboard') }}">Back to live view</a> <a class="btn btn-ghost" href="{{ url_for('audit_page') }}">Audit log</a></div>
+{% endblock %}

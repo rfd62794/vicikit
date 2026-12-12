@@ -1,0 +1,3 @@
+# Run on the Linux dialer: a CRLF checkout breaks the shebang line.
+*.sh   text eol=lf
+*.agi  text eol=lf

@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}{{ p.title }}{% endblock %}
+{% block body %}
+<div class="page-head row-between"><div><h1>{{ p.title }} <span class="muted small">slot {{ p.lab.slot }} &middot; {{ p.lab.campaign_id }}</span></h1>
+ <div class="muted small">{{ p.summary }}</div></div><div><a class="btn" href="{{ url_for('industries.index') }}">&larr; all presets</a></div></div>
+<div class="grid2">
+ <section class="card"><h2>Dialer</h2><table><tbody>
+  <tr><td>Dial method</td><td>{{ p.campaign.dial_method }} @ {{ p.campaign.auto_dial_level }}</td></tr>
+  <tr><td>Drop ceiling / target wait</td><td>{{ p.campaign.max_drop_pct }}% / {{ p.campaign.target_wait_sec }} s</td></tr>
+  <tr><td>Hopper / ring timeout</td><td>{{ p.campaign.hopper_level }} / {{ p.campaign.dial_timeout }} s</td></tr>
+  <tr><td>Calling hours</td><td>{{ p.campaign.local_call_time }} &middot; {{ p.compliance.calling_hours.start }}&ndash;{{ p.compliance.calling_hours.end }}</td></tr>
+  <tr><td>Recording / AMD</td><td>{{ p.campaign.recording }} / {{ 'on' if p.campaign.amd else 'off' }}</td></tr>
+  <tr><td>Objective</td><td>{{ p.funnel.objective }}</td></tr></tbody></table></section>
+ <section class="card"><h2>Lead handling</h2><table><tbody>
+  <tr><td>Speed to lead</td><td>{{ p.cadence.speed_to_lead_sec }} s</td></tr>
+  <tr><td>Attempts</td><td>{{ p.cadence.max_attempts }} total, {{ p.cadence.max_attempts_per_day }}/day</td></tr>
+  <tr><td>Retry (min)</td><td>{% for k, v in p.cadence.retry_minutes.items() %}<code>{{ k }}</code> {{ v }}{% if not loop.last %} &middot; {% endif %}{% endfor %}</td></tr>
+  <tr><td>Schedule</td><td>{{ p.cadence.schedule }}</td></tr>
+  <tr><td>Recycle</td><td>after {{ p.cadence.recycle.after_days }} d &rarr; {{ p.cadence.recycle.to_tier }}</td></tr>
+  <tr><td>Callbacks</td><td>{{ p.cadence.callbacks }}</td></tr></tbody></table></section>
+</div>
+<div class="grid2">
+ <section class="card"><h2>Lead tiers and lab lists</h2><div class="table-wrap"><table>
+  <thead><tr><th>Tier</th><th>List type</th><th>List id</th><th class="num">Share</th><th>Age (d)</th></tr></thead>
+  <tbody>{% for t in p.lists %}<tr><td>{{ t.name }}</td><td>{{ t.list_type }}</td><td><code>{{ summary.lists[t.tier] }}</code></td><td class="num">{{ (t.share * 100)|round|int }}%</td><td>{{ t.age_days|join('&ndash;')|safe }}</td></tr>{% endfor %}</tbody></table></div>
+  <p class="muted small">Load: <code>vici industries load {{ p.lab.slot }} --leads 20 --apply</code> creates the lists above on campaign <code>{{ plan.campaign_id }}</code> and adds synthetic leads. Re-running is idempotent.</p></section>
+ <section class="card"><h2>Dispositions</h2><div class="table-wrap"><table>
+  <thead><tr><th>Status</th><th>Name</th><th>Stage</th></tr></thead>
+  <tbody>{% for s in p.statuses %}<tr><td><code>{{ s.status }}</code></td><td>{{ s.name }}</td><td>{{ s.stage }}{% if s.sale %} <span class="badge ok">sale</span>{% endif %}{% if s.dnc %} <span class="badge bad">DNC</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div></section>
+</div>
+<div class="grid2">
+ <section class="card"><h2>Compliance</h2><p><b>{{ p.compliance.ruleset }}</b>; consent: {{ p.compliance.consent|join(', ') }}; DNC: {{ p.compliance.dnc|join(', ') }}</p>
+  <ul>{% for n in p.compliance.notes %}<li>{{ n }}</li>{% endfor %}</ul><div class="muted small">{{ p.compliance.licensing }}</div></section>
+ <section class="card"><h2>QA scorecard &middot; CRM pipeline</h2><table><tbody>
+  {% for q in p.qa_scorecard %}<tr><td>{{ q.item }}{% if q.critical %} <span class="badge bad">critical</span>{% endif %}</td><td class="num">{{ q.weight }}</td></tr>{% endfor %}</tbody></table>
+  <p class="muted small">{{ p.crm_pipeline|join(' &rarr; ')|safe }}</p></section>
+</div>
+<section class="card"><h2>Synthetic leads <span class="muted small">(deterministic sample; first {{ sample|length }})</span></h2><div class="table-wrap"><table>
+ <thead><tr>{% for c in cols %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+ <tbody>{% for r in sample %}<tr>{% for c in cols %}<td>{{ r.get(c, '') }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div></section>
+{% endblock %}

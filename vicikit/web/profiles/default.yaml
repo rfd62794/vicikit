@@ -1,0 +1,287 @@
+# Selector/URL profile for the SeleniumBackend (VICIdial admin web UI).
+#
+# STATUS: VERIFIED against a real VICIdial install (local lab, 2026-11-29):
+#   admin VERSION 2.14-969a  BUILD 261102-0125  (DB schema 1748)
+#   Non-Agent API 2.14-212 / BUILD 261101-1200
+#   source: official svn trunk nightly vicidial-trunk-2026-11-29.zip
+# Entries marked "VERIFIED" were exercised end-to-end by
+# tests/test_live_lab.py. Entries marked "UNVERIFIED" could not be exercised
+# in the lab (no Asterisk => no calls/recordings). Older installs or custom
+# skins can differ: run `vici web check` first, then copy this file, fix what
+# differs, and point `selenium.profile:` at your copy.
+#
+# Selector syntax: "css:...", "xpath:...", "name:...", "id:...", "link:..."
+# (partial link text). No prefix = CSS. URL placeholders use {braces}.
+# `submit` may be a list (tried in order); "xpath:./..." is relative to the
+# first filled field.
+
+name: vicidial-2.14-default
+
+login:
+  # basic_header: inject an HTTP Basic Authorization header via Chrome CDP
+  #               (stock VICIdial admin uses HTTP basic auth).
+  # url_credentials: https://user:pass@host/... (some Chrome builds block this)
+  # form: fill a login form (custom skins / SSO front-ends)
+  strategy: basic_header
+  check_url: /vicidial/admin.php
+  logged_in_marker: "xpath://a[contains(@href,'admin.php?ADD=10')] | //*[contains(text(),'Campaigns')]"
+  form:
+    url: /vicidial/admin.php
+    user: "name:PHP_AUTH_USER"
+    password: "name:PHP_AUTH_PW"
+    submit: "css:input[type=submit]"
+
+# Text that, if present after a submit, means the action failed.
+# Stock admin.php failures read like "LIST NOT ADDED - Please go back and
+# look at the data you entered". Matched case-sensitively against page text.
+# VERIFIED: "LIST NOT ADDED - there is already a list in the system with this ID",
+# "DNC NOT ADDED - This phone number is already in the Do Not Call List".
+error_patterns:
+  - "NOT ADDED"
+  - "NOT MODIFIED"
+  - "NOT DELETED"
+  - "Please go back and look at the data you entered"
+  - "DOES NOT HAVE PERMISSION"
+  - "You do not have permission"
+  - "ERROR:"
+
+version:
+  url: /vicidial/admin.php
+  regex: "VERSION:\\s*([\\w.\\-]+).*?BUILD:\\s*([\\w\\-]+)"
+
+pages:
+  campaigns_index:                                   # VERIFIED
+    url: /vicidial/admin.php?ADD=10
+    item_links: "css:a[href*='ADD=34'], a[href*='ADD=31']"
+    id_regex: "campaign_id=([A-Za-z0-9_\\-]+)"
+
+  campaign_modify:                                   # VERIFIED
+    url: /vicidial/admin.php?ADD=31&campaign_id={campaign_id}
+    ready: "name:campaign_name"
+    # Stock 2.14 renders an EMPTY form for an unknown campaign_id (no error text).
+    not_found_if_empty: "name:campaign_name"
+    fields:
+      campaign_name: "name:campaign_name"
+      active: "name:active"
+      dial_method: "name:dial_method"
+      auto_dial_level: "name:auto_dial_level"
+      hopper_level: "name:hopper_level"
+      lead_order: "name:lead_order"
+      list_order: "name:lead_order"          # API name -> UI field name
+      dial_timeout: "name:dial_timeout"
+      lead_filter_id: "name:lead_filter_id"
+      reset_hopper: "name:reset_hopper"
+    # Dial statuses are text rows ("Dial Status 1: NEW - New Lead  REMOVE"),
+    # not an input: scraped from the page text.
+    text_lists: {dial_statuses: "Dial Status \\d+:\\s*([A-Za-z0-9_]+)"}
+    # The same form has an "ADD" (dial status) submit BEFORE the real one,
+    # so match on the value, not just type=submit.
+    submit: ["css:input[type=submit][value='SUBMIT']"]
+    success_text: "CAMPAIGN MODIFIED"
+    # auto_dial_level options depend on the saved dial_method (MANUAL => only 0):
+    # when both change, these fields are saved in a first submit.
+    submit_first: [dial_method]
+
+  lists_index:                                       # VERIFIED
+    url: /vicidial/admin.php?ADD=100
+    item_links: "css:a[href*='ADD=311']"
+    id_regex: "list_id=(\\d+)"
+
+  list_add:                                          # VERIFIED
+    url: /vicidial/admin.php?ADD=111
+    ready: "name:list_id"
+    fields:
+      list_id: "name:list_id"
+      list_name: "name:list_name"
+      campaign_id: "name:campaign_id"
+      active: "name:active"
+      list_description: "name:list_description"
+    submit: ["css:input[type=submit][value='SUBMIT']"]
+    success_text: "LIST ADDED"
+
+  list_modify:                                       # VERIFIED
+    url: /vicidial/admin.php?ADD=311&list_id={list_id}
+    ready: "name:list_name"
+    not_found_text: "does not exist"         # "List ID 9999 does not exist"
+    fields:
+      list_name: "name:list_name"
+      campaign_id: "name:campaign_id"
+      active: "name:active"
+      list_description: "name:list_description"
+      reset_list: "name:reset_list"
+      expiration_date: "name:expiration_date"
+    submit: ["css:input[type=submit][value='SUBMIT']"]
+    success_text: "LIST MODIFIED"
+    # Status summary table: "STATUS STATUS NAME CALLED NOT CALLED DIALABLE ..."
+    # then "TOTAL <called+not> ..." -- groups in a regex are summed.
+    total_row_regex: "(?m)^\\s*TOTAL\\s+(\\d+)"
+    new_row_regex: "(?m)^\\s*NEW\\s+New Lead\\s+(\\d+)\\s+(\\d+)"
+
+  lead_modify:                                       # VERIFIED (read/update/not-found)
+    url: /vicidial/admin_modify_lead.php?lead_id={lead_id}
+    ready: "name:phone_number"
+    not_found_text: "lead does not exist"
+    field_selector: "name:{field}"
+    # 2.14 input names that differ from vicidial_list column / API names
+    field_aliases: {vendor_lead_code: vendor_id, security_phrase: security}
+    readable_fields: [lead_id, list_id, status, phone_code, phone_number, vendor_lead_code, title,
+                      first_name, middle_initial, last_name, address1, address2, address3, city,
+                      state, province, postal_code, country_code, date_of_birth, alt_phone,
+                      email, security_phrase, comments, rank, owner]
+    # shown as text, not inputs
+    text_fields: {called_count: "Called Count:\\s*(\\d+)", gmt_offset_now: "Timezone:\\s*([-\\d.]+)"}
+    submit: ["css:input[type=submit][value='SUBMIT']"]
+    success_text: "information modified"
+    # Stock 2.14 has NO per-lead delete in the admin UI (only GDPR purge,
+    # which blanks data). delete_lead raises NotSupported unless you set a
+    # selector here for a skin that has one.
+    delete_link: null
+    # UNVERIFIED (lab has no Asterisk, so no call/recording rows exist):
+    recordings_columns: {"RECID": recording_id, "DATE/TIME": start_time, "SECONDS": duration,
+                         "TSR": user, "LOCATION": location, "FILENAME": filename}
+    call_log_columns: {"DATE/TIME": call_date, "LENGTH": length_in_sec, "STATUS": status, "TSR": user,
+                       "CAMPAIGN": campaign_id, "LIST": list_id, "LEAD": lead_id, "HANGUP REASON": hangup_reason}
+
+  lead_add:                                          # VERIFIED
+    # Menu: Lists > "Add A New Lead" -> admin_modify_lead.php (no params).
+    # WARNING: do NOT use ?lead_id=NEW in a GET -- on 2.14-969a that inserts
+    # an empty lead (list 0) immediately on page load.
+    url: /vicidial/admin_modify_lead.php
+    ready: "name:phone_number"
+    field_selector: "name:{field}"
+    fields: {list_id: "css:select[name=list_id]"}   # a hidden list_id input precedes it
+    field_aliases: {vendor_lead_code: vendor_id, security_phrase: security}
+    submit: ["css:input[type=submit][value='SUBMIT']"]
+    success_text: "Lead has been added"
+    lead_id_regex: "Lead has been added:\\s*(\\d+)"
+
+  lead_search:                                       # VERIFIED
+    url: /vicidial/admin_search_lead.php
+    ready: "name:phone"
+    phone_field: "name:phone"
+    # One form, one SUBMIT per search row: click the one beside the phone box.
+    submit: ["xpath:./following::input[@type='submit'][1]"]
+    result_links: "css:a[href*='admin_modify_lead.php?lead_id=']"
+    id_regex: "lead_id=(\\d+)"
+
+  dnc:                                               # VERIFIED
+    url: /vicidial/admin.php?ADD=121
+    ready: "name:phone_numbers"
+    phone_field: "name:phone_numbers"
+    campaign_field: "name:campaign_id"
+    action_field: "name:stage"
+    action_values: {add: add, delete: delete}
+    submit: ["css:input[type=submit][value='SUBMIT']"]
+    success_text: "DNC"
+    # page-specific: the summary "TOTAL NUMBERS NOT ADDED TO DNC LIST: 0" is not an error
+    error_patterns: ["DNC NOT ADDED", "DNC NOT DELETED", "You do not have permission", "ERROR:"]
+    # idempotent outcomes, like the API backend's ALREADY EXISTS handling
+    ok_patterns: ["already in the Do Not Call List", "not in the Do Not Call List"]
+
+  hopper:                                            # VERIFIED
+    url: /vicidial/AST_VICIDIAL_hopperlist.php?group={campaign_id}
+    # 2.14 prints the hopper as an ASCII "| ORDER | PRIORITY | LEAD ID |" table.
+    table: ascii
+    columns: {"LEAD ID": lead_id, "LIST ID": list_id, "PHONE NUM": phone_number, "STATUS": status,
+              "PRIORITY": priority, "ORDER": hopper_order, "COUNT": called_count, "SOURCE": hopper_source,
+              "VENDOR LEAD CODE": vendor_lead_code}
+
+  agents:                                            # VERIFIED (synthetic live-agent rows)
+    # Real-time grid is ASCII text loaded by AJAX. UidORname=0 shows the
+    # user ID (default 1 shows the full name in the USER column).
+    url: /vicidial/realtime_report.php?RR=4&DB=0&group=ALL-ACTIVE&UidORname=0
+    table: ascii
+    wait_for_rows: true
+    columns: {"STATION": station, "USER": user, "SESSIONID": session_id, "STATUS": status,
+              "MM:SS": mmss, "CAMPAIGN": campaign_id, "CALLS": calls_today, "PAUSE": pause_code}
+
+  agent_logout:                                      # VERIFIED
+    # user_status.php shows "EMERGENCY LOG AGENT OUT" only when the admin
+    # user has "Change Agent Campaign" (vicidial_users.change_agent_campaign=1).
+    url: /vicidial/user_status.php?user={agent_user}
+    logout_link: "css:input[type=submit][value='EMERGENCY LOG AGENT OUT']"
+    confirm_alert: false
+    success_text: "has been emergency logged out"
+
+  list_loader:
+    # UNVERIFIED optional fast path for bulk uploads (Lists > Load New Leads).
+    enabled: false
+    url: /vicidial/admin_listloader_fourth_gen.php
+    file_input: "name:leadfile"
+    list_field: "name:list_id_override"
+    submit: "css:input[type=submit]"
+    confirm_button: "css:input[name=OK_to_process]"
+    result_regex: "GOOD:\\s*(\\d+).*?BAD:\\s*(\\d+)"
+
+  # ---------------------------------------------------- users & user groups (v0.4)
+  users_index:                                       # VERIFIED (lab, ADD=0A)
+    url: /vicidial/admin.php?ADD=0A
+    row_link: "css:a[href*='ADD=3&user=']"
+    id_regex: "[?&]user=([^&]+)"
+    columns: {user: 0, full_name: 1, user_level: 2, user_group: 3, active: 4}
+
+  user_add:                                          # VERIFIED (lab, ADD=1 -> ADD=2)
+    url: /vicidial/admin.php?ADD=1
+    ready: "name:user"
+    fields:
+      user: "name:user"
+      pass: "name:pass"
+      full_name: "name:full_name"
+      user_level: "name:user_level"
+      user_group: "name:user_group"
+      phone_login: "name:phone_login"
+      phone_pass: "name:phone_pass"
+    submit: ["css:input[type=submit][name=SUBMIT]"]
+    success_text: "USER ADDED"
+
+  user_copy:                                         # VERIFIED (lab, ADD=1A -> ADD=2A)
+    url: /vicidial/admin.php?ADD=1A
+    ready: "name:source_user_id"
+    fields:
+      user: "name:user"
+      pass: "name:pass"
+      full_name: "name:full_name"
+      source_user: "name:source_user_id"
+    submit: ["css:input[type=submit][name=SUBMIT]"]
+    success_text: "USER COPIED"
+
+  user_modify:                                       # VERIFIED (lab, ADD=3 -> ADD=4A)
+    url: /vicidial/admin.php?ADD=3&user={user}
+    ready: "name:full_name"
+    not_found_if_empty: "name:full_name"
+    field_selector: "name:{field}"
+    submit: ["css:input[type=submit][name=SUBMIT]"]
+    success_text: "USER MODIFIED"
+
+  user_delete:                                       # VERIFIED (lab, ADD=6 ... CoNfIrM=YES)
+    url: /vicidial/admin.php?ADD=6&user={user}&CoNfIrM=YES
+    success_text: "DELETION COMPLETED"
+
+  user_groups_index:                                 # VERIFIED (lab, ADD=100000)
+    url: /vicidial/admin.php?ADD=100000
+    row_link: "css:a[href*='ADD=311111&user_group=']"
+    id_regex: "user_group=([^&]+)"
+    columns: {user_group: 0, group_name: 1, users: 2}
+
+  user_group_add:                                    # VERIFIED (lab, ADD=111111 -> ADD=211111)
+    url: /vicidial/admin.php?ADD=111111
+    ready: "name:user_group"
+    fields:
+      user_group: "name:user_group"
+      group_name: "name:group_name"
+    submit: ["css:input[type=submit][name=SUBMIT]"]
+    success_text: "USER GROUP ADDED"
+
+  user_group_modify:                                 # VERIFIED (lab, ADD=311111 -> ADD=411111)
+    url: /vicidial/admin.php?ADD=311111&user_group={user_group}
+    ready: "name:group_name"
+    not_found_if_empty: "name:group_name"
+    fields:
+      group_name: "name:group_name"
+    campaign_boxes: "css:input[type=checkbox][name='campaigns[]']"
+    submit: ["css:input[type=submit][name=SUBMIT]"]
+    success_text: "USER GROUP MODIFIED"
+
+  user_group_delete:                                 # VERIFIED (lab, ADD=611111 ... CoNfIrM=YES)
+    url: /vicidial/admin.php?ADD=611111&user_group={user_group}&CoNfIrM=YES
+    success_text: "DELETION COMPLETED"

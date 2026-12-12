@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% import "compliance/_macros.html" as m %}
+{% block title %}Evidence log{% endblock %}
+{% block body %}
+<div class="page-head row-between"><div><h1>Evidence log</h1><div class="muted small">Every gate decision: append-only, hash-chained, with the rule-pack version and the list versions consulted. {{ total }} matching.</div></div>
+ <div>{% if chain.ok %}<span class="badge ok">chain intact · {{ chain.rows }} rows</span>{% else %}<span class="badge bad">chain broken at #{{ chain.broken_at_id }}</span>{% endif %}
+ <a class="btn btn-ghost btn-sm" href="{{ url_for('compliance.decisions_csv') }}">CSV</a></div></div>
+<section class="card"><form method="get" class="rowform">
+ <label>Campaign<select name="campaign"><option value="">all</option>{% for c in camps %}<option {{ 'selected' if f.campaign==c }}>{{ c }}</option>{% endfor %}</select></label>
+ <label>Result<select name="result">{% for r in ['','allowed','blocked','shadow'] %}<option value="{{ r }}" {{ 'selected' if f.result==r }}>{{ r or 'all' }}</option>{% endfor %}</select></label>
+ <label>Reason code<input name="reason" value="{{ f.reason }}" placeholder="NATIONAL_DNC" size="18"></label>
+ <label>Since (ISO)<input name="since" value="{{ f.since }}" placeholder="2026-12-01"></label>
+ <button class="btn btn-sm">Filter</button></form></section>
+<section class="card"><div class="table-wrap"><table><thead><tr><th>#</th><th>When</th><th>Number</th><th>Campaign</th><th>Mode</th><th>Result</th><th>Why</th><th>Hash</th></tr></thead><tbody>
+{% for r in rows %}<tr><td><a href="{{ url_for('compliance.decision', did=r.id) }}">{{ r.id }}</a></td><td class="nowrap">{{ r.at|c_when }}</td><td>{{ r.phone|c_mask }}</td><td>{{ r.campaign }}</td><td class="small">{{ r.dial_mode }}/{{ r.flow }}</td>
+ <td>{% if r.allowed %}<span class="badge ok">allowed</span>{% else %}<span class="badge bad">blocked</span>{% endif %}{% if r.mode=='shadow' %} <span class="badge dry">shadow</span>{% endif %}</td>
+ <td>{% for x in r.reasons %}{{ m.reason(x) }} {% endfor %}</td><td class="small muted"><code>{{ r.hash[:10] }}</code></td></tr>
+{% else %}<tr><td colspan="8" class="muted">No decisions match.</td></tr>{% endfor %}</tbody></table></div>
+{% if total > 200 %}<p class="muted small">Showing the newest 200.</p>{% endif %}</section>
+{% endblock %}

@@ -1,0 +1,29 @@
+{% extends "crm/_base.html" %}
+{% from "crm/_macros.html" import badge, stagebar, csrf with context %}
+{% block title %}Leads{% endblock %}
+{% block crm %}
+<div class="page-head"><h1>Leads</h1><div class="muted">{{ '{:,}'.format(r.total) }} matching</div></div>
+<form method="get" class="filters">
+  <label>Search<input name="q" value="{{ f.q or '' }}" placeholder="name, phone, e-mail"></label>
+  <label>Industry<select name="industry" data-autosubmit><option value="">All</option>{% for i in industries %}<option value="{{ i.name }}" {{ 'selected' if i.name == f.industry }}>{{ i.name }}</option>{% endfor %}</select></label>
+  <label>Status<select name="status" data-autosubmit><option value="">Any</option>{% for s in ['open','won','lost','dnc','bad'] %}<option {{ 'selected' if s == f.status }}>{{ s }}</option>{% endfor %}</select></label>
+  {% if stages %}<label>Stage<select name="stage" data-autosubmit><option value="">Any</option>{% for s in stages %}<option {{ 'selected' if s == f.stage }}>{{ s }}</option>{% endfor %}</select></label>{% endif %}
+  <label>Owner<input name="owner" value="{{ f.owner or '' }}" placeholder="agent id or -"></label>
+  <label>Sort<select name="sort" data-autosubmit>{% for k, n in [('recent','Recently updated'),('created','Newest'),('score','Score'),('next','Next action'),('value','Value')] %}<option value="{{ k }}" {{ 'selected' if k == sort }}>{{ n }}</option>{% endfor %}</select></label>
+  <button class="btn btn-primary btn-sm">Filter</button>
+</form>
+<div class="card"><div class="table-wrap"><table class="compact"><thead><tr><th>#</th><th>Name</th><th>Phone</th><th>Industry</th><th>Tier</th><th>Stage</th><th>Status</th><th>Dispo</th><th>Owner</th><th class="num">Score</th><th class="num">Tries</th><th>Next</th></tr></thead><tbody>
+{% for l in r.leads %}<tr class="{{ 'dim' if l.status in ('lost','bad') }}"><td>{{ l.id }}</td><td><a href="{{ url_for('crm.lead', lead_id=l.id) }}">{{ l.name }}</a></td>
+<td class="nowrap">{{ l.phone }}</td><td>{{ l.industry }}</td><td>{{ l.tier or '' }}</td><td>{{ l.stage }}</td>
+<td><span class="badge {{ {'open':'dry','won':'ok','lost':'off','dnc':'bad','bad':'bad'}.get(l.status,'off') }}">{{ l.status }}</span></td>
+<td>{{ l.disposition or '' }}</td><td>{{ l.owner or '' }}</td><td class="num"><span class="score {{ 'hi' if l.score >= 70 else 'mid' if l.score >= 40 }}">{{ '%.0f'|format(l.score) }}</span></td><td class="num">{{ l.attempts }}</td><td class="nowrap small">{{ l.next }}</td></tr>
+{% else %}<tr><td colspan="12" class="muted">No leads match.</td></tr>{% endfor %}</tbody></table></div>
+<div class="pager">{% if page > 1 %}<a class="btn btn-ghost btn-sm" href="{{ url_for('crm.leads', page=page-1, **qs) }}">← prev</a>{% endif %}
+<span class="muted small">page {{ page }} / {{ pages }}</span>{% if page < pages %}<a class="btn btn-ghost btn-sm" href="{{ url_for('crm.leads', page=page+1, **qs) }}">next →</a>{% endif %}</div></div>
+{% if is_admin %}<details class="card"><summary><b>New lead</b></summary>
+<form method="post" action="{{ url_for('crm.lead_new') }}" class="rowform mt10">{{ csrf() }}
+<label>First name<input name="first_name" required></label><label>Last name<input name="last_name"></label><label>Phone<input name="phone" placeholder="3125550123" required></label>
+<label>State<input name="state" size="3" maxlength="2"></label><label>E-mail<input name="email"></label>
+<label>Industry<select name="industry">{% for i in industries %}<option {{ 'selected' if i.name == 'generic' }}>{{ i.name }}</option>{% endfor %}</select></label>
+<label>Campaign<input name="campaign"></label><button class="btn btn-primary">Create lead</button></form></details>{% endif %}
+{% endblock %}

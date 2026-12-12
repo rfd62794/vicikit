@@ -1,0 +1,16 @@
+{% macro reason(code) -%}
+{%- set c = code.split(':')[0] -%}
+<span class="badge bad" title="{{ code }}">{{ c }}{% if ':' in code %}<span class="muted">:{{ code.split(':',1)[1] }}</span>{% endif %}</span>
+{%- endmacro %}
+{% macro bar(n, total, color='#2f6fed') -%}
+<svg width="100%" height="10" role="img" aria-label="{{ n }} of {{ total }}"><rect width="100%" height="10" rx="4" fill="#eef1f6"/><rect width="{{ (100.0*n/total) if total else 0 }}%" height="10" rx="4" fill="{{ color }}"/></svg>
+{%- endmacro %}
+{% macro status(st) -%}
+<span class="badge {{ {'OK':'ok','WATCH':'dry','HOLD':'bad','UNKNOWN':'off'}.get(st,'off') }}">{{ st }}</span>
+{%- endmacro %}
+{% macro gauge(a) -%}
+{%- set ceil = a.ceiling or 3.0 -%}{%- set eff = a.effective -%}{%- set col = '#d6362b' if a.status=='HOLD' else '#e0a100' if a.status=='WATCH' else '#1a9a55' -%}
+<svg width="220" height="18" role="img" aria-label="abandon {{ eff }}% vs ceiling {{ ceil }}%"><rect y="2" width="220" height="14" rx="5" fill="#eef1f6"/>
+ {% if eff is not none %}<rect y="2" width="{{ [220.0*eff/(ceil*1.5),220]|min }}" height="14" rx="5" fill="{{ col }}"/>{% endif %}
+ <line x1="{{ 220.0/1.5 }}" x2="{{ 220.0/1.5 }}" y1="0" y2="18" stroke="#222" stroke-width="2"><title>{{ ceil }}% ceiling</title></line></svg>
+{%- endmacro %}

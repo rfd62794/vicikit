@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Live{% endblock %}
+{% block body %}
+<div class="page-head">
+  <h1>Live dialer</h1>
+  <div class="muted small">Auto-refresh every {{ settings.refresh_seconds }}s · <span id="refresh-state">updated {{ snap.ts|ts }}</span></div>
+</div>
+<div id="live" data-refresh-url="{{ url_for('live_partial') }}" data-refresh-seconds="{{ settings.refresh_seconds }}">
+{% include "_live.html" %}
+</div>
+{% endblock %}

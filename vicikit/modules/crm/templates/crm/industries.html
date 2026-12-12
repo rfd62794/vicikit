@@ -1,0 +1,13 @@
+{% extends "crm/_base.html" %}
+{% from "crm/_macros.html" import badge, stagebar, csrf with context %}
+{% block title %}Industries{% endblock %}
+{% block crm %}
+<div class="page-head"><h1>Industries</h1><div class="muted">Pipelines, dispositions and retry rules come from the industry presets
+ ({% if health.industries_module %}the <code>industries</code> module is installed{% else %}the <code>industries</code> module is not installed: only built-in and <code>presets_dir</code> presets are available{% endif %}).</div></div>
+{% for r in rows %}<div class="card"><div class="head-row"><h2>{{ r.title }} <span class="muted small">{{ r.name }} · {{ r.vertical }} · {{ r.ruleset or 'no ruleset' }}</span></h2><a class="small" href="{{ url_for('crm.pipeline', industry=r.name) }}">{{ r.leads }} leads · board →</a></div>
+{{ stagebar(r.pipeline.stages, -1, r.pipeline.won_index) }}
+<div class="small mt8"><b>Lead tiers:</b> {% for t in r.tiers %}<span class="pill-s">{{ t }}</span>{% endfor %}
+ · <b>Cadence:</b> speed-to-lead {{ r.cadence.get('speed_to_lead_sec', '—') }}s, max {{ r.cadence.get('max_attempts', '—') }} attempts
+ {% if r.cadence.get('retry_minutes') %}· retry {% for k, v in r.cadence.retry_minutes.items() %}<span class="pill-s">{{ k }} {{ v }}m</span>{% endfor %}{% endif %}</div>
+{% if r.dispositions %}<div class="small mt6"><b>Dispositions:</b> {% for d in r.dispositions %}<span class="pill-s" title="{{ d.category }}">{{ d.code }} → {{ d.category }}</span>{% endfor %}</div>{% endif %}</div>{% endfor %}
+{% endblock %}

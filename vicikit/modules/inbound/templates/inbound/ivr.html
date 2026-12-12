@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}IVR funnel{% endblock %}
+{% block body %}
+<link rel="stylesheet" href="{{ url_for('inbound.static', filename='inbound.css') }}">
+<div class="ib-head"><div class="page-head"><h1>IVR flows</h1><div class="muted">Where callers go, and where self-service does (or doesn't) contain them</div></div>
+  {% include "inbound/_filters.html" %}</div>
+{% for f in funnels %}
+<section class="card"><h2>{{ f.ivr }} <span class="muted small">· {{ tenants_cfg[f.tenant].title }}</span></h2>
+  <div class="ib-two"><div>
+    <div class="ib-big">{{ f.entered }} <span class="muted small">callers entered</span></div>
+    <div class="ib-flow ib-flow-head"><span>Key</span><span>Menu option</span><span class="num">Callers</span><span class="num">% of IVR</span></div>
+    {% for m in f.menu %}
+      <div class="ib-flow"><span><span class="d">{{ m.digit }}</span></span><span>{{ m.node }} <span class="muted small">→ {{ m.kind }}: {{ m.target }}</span><br>{{ hbar(m.count, f.entered, '#1f5eff', 220) }}</span>
+        <span class="num">{{ m.count }}</span><span class="num">{{ '%.0f'|format(m.pct) }}%</span></div>
+    {% endfor %}
+    <div class="muted small mt8">{{ f.invalid_or_timeout }} invalid / no-input keypresses · {{ f.hung_up_in_ivr }} hung up inside the IVR</div>
+  </div><div>
+    <h2>How calls left the IVR</h2>
+    {% set tot = f.exits|sum(attribute='n') %}
+    {% for x in f.exits %}
+      <div class="ib-flow ib-flow-3"><span>{{ x.outcome }}</span><span>{{ hbar(x.n, tot, '#2fa36b' if x.outcome == 'self-service' else '#8a5cf6' if x.outcome.startswith('self-service-') else '#1f5eff', 200) }}</span><span class="num">{{ x.n }}</span></div>
+    {% else %}<div class="muted">No IVR exits in this window.</div>{% endfor %}
+    <div class="muted small mt8"><b>self-service</b> = contained (no agent needed) · <b>self-service-failed</b> = routed to an agent after bad input · <b>default-route</b> = no input after 2 prompts · <b>after-hours</b> = closed message</div>
+  </div></div></section>
+{% endfor %}
+{% endblock %}

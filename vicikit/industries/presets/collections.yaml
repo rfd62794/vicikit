@@ -1,0 +1,124 @@
+name: collections
+title: Accounts receivable and debt collections
+vertical: financial_services
+summary: >-
+  First-party and third-party consumer collections: early-stage reminders, pre-charge-off recovery, and
+  purchased-portfolio recovery. Outbound dominates, paced by Regulation F's call-frequency limits instead of
+  by connect rate, with an inbound payment / arrangement line. The conversion is a promise-to-pay (PTP) or
+  payment taken on the call; the design objective is dollars collected per compliant attempt.
+direction: {outbound: 0.8, inbound: 0.2}
+lab: {slot: 7, campaign_id: ICOLL}
+campaign:
+  campaign_name: IND Collections
+  dial_method: RATIO
+  auto_dial_level: 1.3
+  max_drop_pct: 1.5
+  target_wait_sec: 12
+  hopper_level: 120
+  lead_order: DOWN RANK
+  dial_timeout: 26
+  local_call_time: 9am-9pm
+  amd: true
+  recording: ALLCALLS
+  dial_statuses: [NEW, NA, B, A, AA, AB, DROP, CALLBK, PTP, BROKEN]
+statuses:
+  - {status: PAID, name: Paid in full on call, stage: conversion, human_answered: true, sale: true, customer_contact: true, completed: true}
+  - {status: PTP, name: Promise to pay, stage: conversion, human_answered: true, customer_contact: true, scheduled_callback: true}
+  - {status: PLAN, name: Payment plan set up, stage: conversion, human_answered: true, sale: true, customer_contact: true, completed: true}
+  - {status: BROKEN, name: Broken promise, stage: qualify, human_answered: true, customer_contact: true}
+  - {status: RPC, name: Right party - no commitment, stage: qualify, human_answered: true, customer_contact: true}
+  - {status: DISPUT, name: Disputed - validation needed, stage: contact, human_answered: true, customer_contact: true, unworkable: true, completed: true}
+  - {status: CEASE, name: Cease communication, stage: dnc, dnc: true, human_answered: true, customer_contact: true, unworkable: true, completed: true}
+  - {status: ATTY, name: Represented by attorney, stage: none, human_answered: true, customer_contact: true, unworkable: true, completed: true}
+  - {status: DECEAS, name: Deceased, stage: none, human_answered: true, unworkable: true, completed: true}
+  - {status: BKRPT, name: Bankruptcy filed, stage: none, human_answered: true, customer_contact: true, unworkable: true, completed: true}
+  - {status: WPC, name: Wrong party contact, stage: bad_data, human_answered: true, unworkable: true, completed: true}
+  - {status: LMSG, name: Limited-content message left, stage: none, answering_machine: true}
+funnel:
+  objective: value
+  contact: [PAID, PTP, PLAN, BROKEN, RPC, DISPUT, CEASE, ATTY, BKRPT, NI, CALLBK]
+  qualify: [PTP, PLAN, PAID, BROKEN, RPC]
+  conversion: [PAID, PTP, PLAN]
+cadence:
+  speed_to_lead_sec: 600
+  max_attempts: 7
+  max_attempts_per_day: 1
+  retry_minutes: {NA: 1440, B: 1440, A: 1440, AA: 1440, DROP: 1440, BROKEN: 1440}
+  schedule: "Reg F 7-in-7: no more than 7 call attempts per account in any 7 consecutive days, and none within 7 days after a telephone conversation about that debt; vary time of day; PTP reminders on the due date"
+  recycle: {after_days: 30, to_tier: aged_portfolio, resets: 2}
+  callbacks: "consumer-requested callbacks honored at their stated time (not counted against the frequency cap only if consumer-initiated); PTP follow-up the day after the promised date"
+  lead_scoring: "balance, days past due, propensity score, state statute of limitations, right-party history, prior PTP kept rate"
+lists:
+  - {tier: early, list_type: EARLY_DQ, name: Early-stage first-party 30-90 DPD, source: client_portfolio, share: 0.3, rank: [55, 95], age_days: [0, 20], consent_rate: 0.9, consent_type: creditor_relationship, cost_usd: [0, 0], mobile_rate: 0.8, dnc_rate: 0.01, consent_host: pay,
+     sim: {human: 0.4, machine: 0.3, busy: 0.04, disconnected: 0.05, conversion: 0.14, dnc: 0.02, callback_interest: 0.12}}
+  - {tier: late, list_type: LATE_DQ, name: Late-stage 90-180 DPD, source: client_portfolio, share: 0.3, rank: [30, 70], age_days: [20, 120], consent_rate: 0.85, consent_type: creditor_relationship, cost_usd: [0, 0], mobile_rate: 0.78, dnc_rate: 0.02, consent_host: pay,
+     sim: {human: 0.3, machine: 0.32, busy: 0.05, disconnected: 0.1, conversion: 0.08, dnc: 0.03, callback_interest: 0.08}}
+  - {tier: portfolio, list_type: DEBT_BUYER, name: Purchased charged-off portfolio, source: debt_buyer, share: 0.3, rank: [5, 45], age_days: [120, 900], consent_rate: 0.6, consent_type: creditor_relationship, cost_usd: [0.02, 0.12], mobile_rate: 0.75, dnc_rate: 0.04, consent_host: pay,
+     sim: {human: 0.18, machine: 0.3, busy: 0.05, disconnected: 0.2, conversion: 0.03, dnc: 0.06, callback_interest: 0.04}}
+  - {tier: aged_portfolio, list_type: AGED_PORT, name: Recycled and skip-traced, source: skip_trace, share: 0.1, rank: [1, 25], age_days: [300, 1500], consent_rate: 0.4, consent_type: creditor_relationship, cost_usd: [0.1, 0.4], mobile_rate: 0.7, dnc_rate: 0.06, consent_host: pay,
+     sim: {human: 0.12, machine: 0.28, busy: 0.05, disconnected: 0.3, conversion: 0.012, dnc: 0.08, callback_interest: 0.03}}
+compliance:
+  ruleset: fdcpa_regf
+  consent: [creditor_relationship, inbound_initiated]
+  calling_hours: {start: "08:00", end: "20:00"}
+  state_overrides: {MA: {end: "20:00", max_calls_24h: 2}, NY: {end: "20:00", max_calls_24h: 2}}
+  dnc: [internal, cease_communication]
+  recording_disclosure: true
+  licensing: "Collection agency license or registration in most states and many cities (e.g. NYC DCWP); verify before working an account in a state."
+  notes:
+    - "Reg F 12 CFR 1006.14(b)(2): presumption of harassment above 7 attempts in 7 consecutive days per debt, or a call within 7 days after a telephone conversation about that debt; hours 8:00-21:00 consumer's local time unless the consumer agrees."
+    - "Validation notice within 5 days of first communication (1006.34), with a model-form itemization date and dispute period; stop collection on disputes until verified."
+    - "Mini-Miranda on every communication from a debt collector (1006.18(e)); limited-content messages only for voicemail (1006.2(j)); no third-party disclosure on wrong-party contact."
+    - "Time-barred debts: no suing or threatening to sue and no misleading implication; follow state statute-of-limitations rules."
+    - Mobile numbers: automated calls need consent from the consumer to the creditor; reassigned-number checks are mandatory before dialing (FCC Reassigned Numbers Database safe harbor).
+    - "Honor cease-communication and opt-outs on every channel (FCC 26-67 revocation rules, effective Nov 25 2026); do not call attorneys, deceased persons or consumers in bankruptcy (automatic stay)."
+ivr:
+  template: inbound_service
+  greeting: "Thank you for calling. This is a call from a debt collector. This call is recorded."
+  menu: [{digit: "1", label: Make a payment, queue: COLL_PAY}, {digit: "2", label: Set up or change a plan, queue: COLL_ARR}, {digit: "3", label: Dispute or request validation, queue: COLL_DISP}]
+  queues:
+    - {name: COLL_PAY, skills: [collector, payments], sla: {answer_pct: 80, within_sec: 30}, overflow: callback}
+    - {name: COLL_ARR, skills: [collector, arrangements], sla: {answer_pct: 80, within_sec: 45}, overflow: callback}
+    - {name: COLL_DISP, skills: [disputes], sla: {answer_pct: 70, within_sec: 60}, overflow: voicemail}
+qa_scorecard:
+  - {item: "Mini-Miranda delivered on every contact", weight: 15, critical: true}
+  - {item: "Right-party verification before any debt details are disclosed", weight: 15, critical: true}
+  - {item: "No threats, false deadlines, or false legal statements", weight: 20, critical: true}
+  - {item: "Dispute or cease request recognised and coded immediately", weight: 15, critical: true}
+  - {item: "Hardship discovery and appropriate arrangement offered", weight: 15}
+  - {item: "Payment terms, date and method read back", weight: 10}
+  - {item: "Calm, professional tone", weight: 10}
+crm_pipeline: [Placed, Validation sent, Contact attempted, Right party contact, PTP, Payment plan, Paid, Disputed, Legal review, Recalled]
+kpis:
+  right_party_contact_rate: [0.08, 0.25]
+  ptp_rate_per_rpc: [0.2, 0.4]
+  ptp_kept_rate: [0.55, 0.75]
+  liquidation_rate_12mo: [0.03, 0.15]
+  complaints_per_10k_accounts: [1, 8]
+lead_sources:
+  - {type: client portfolio (first party), cost: "contingency 8-25%", quality: high}
+  - {type: purchased charged-off portfolio, cost: "1-8 cents per dollar", quality: low}
+  - {type: skip-trace refresh, cost: "$0.10-$0.40 per record", quality: low}
+generator:
+  fields:
+    original_creditor_type: {type: choice, values: [credit_card, auto_loan, medical, telecom, utility, personal_loan, rent], weights: [35, 12, 18, 10, 6, 14, 5]}
+    balance_usd: {type: lognormal, median: 1400, sigma: 0.85, min: 45, max: 40000, round: 1}
+    days_past_due: {type: choice, values: [31, 45, 60, 90, 120, 180, 270, 365, 540], weights: [18, 16, 15, 14, 10, 9, 7, 6, 5]}
+    prior_ptp_count: {type: int, min: 0, max: 3}
+    prior_broken_ptp: {type: expr, expr: "min(prior_ptp_count, 1) * 1"}
+    attempts_last_7d: {type: int, min: 0, max: 4}
+    has_attorney: {type: bool, p: 0.01}
+    bankruptcy_flag: {type: bool, p: 0.02}
+    dispute_on_file: {type: bool, p: 0.04}
+    preferred_contact: {type: choice, values: [phone, text, email, mail], weights: [45, 25, 20, 10]}
+    sol_expired: {type: bool, p: 0.06, p_by_tier: {portfolio: 0.18, aged_portfolio: 0.4, early: 0.0}}
+components:
+  dialer_modes: [RATIO (low), MANUAL (negotiation), preview for sensitive accounts]
+  inbound: payment and arrangement IVR with PCI-scoped payment capture, dispute queue
+  compliance: Reg F frequency governor (7-in-7), hours by consumer local time, cease and attorney suppression, reassigned-number check, validation-notice tracker
+  speech_qa: 100% of calls for Mini-Miranda, threats, third-party disclosure; auto-code disputes and cease
+  crm: account ledger, promise-to-pay tracker, dispute and validation timers
+  balancer_objective: value
+sources:
+  - https://www.ecfr.gov/current/title-12/chapter-X/part-1006
+  - https://www.consumerfinance.gov/rules-policy/regulations/1006/

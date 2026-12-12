@@ -1,0 +1,166 @@
+# One file per client/server. Copy, rename (e.g. config/acme.yaml), edit.
+# Credentials are NOT stored here: set the env vars named under `credentials`.
+client: example
+server:
+  base_url: https://dialer.example.com     # scheme + host (+ port); no trailing path
+  verify_tls: true
+
+# api      -> Non-Agent + Agent API (fastest, preferred when the client grants an API user)
+# selenium -> drives the admin web UI (installs without API access)
+# auto     -> try the API, fall back to Selenium if it's disabled / not permitted
+backend: api
+
+credentials:
+  user_env: VICI_EXAMPLE_USER
+  pass_env: VICI_EXAMPLE_PASS
+
+api:
+  source: vicikit          # shows in VICIdial API logs (max 20 chars)
+  timeout: 30
+  retries: 2               # connection errors only; a request that reached the server is never replayed
+  method: POST             # POST keeps the API password out of web-server access logs and proxies. Verified against the
+                           # local lab (2.14-212); confirm on the client install. GET matches the vendor docs if POST is refused.
+
+selenium:
+  profile: default         # or a path to your own selector profile (see vicikit/web/profiles/default.yaml)
+  headless: true
+  timeout: 15
+  retries: 2
+  artifacts_dir: artifacts/example   # screenshots + HTML on failure
+  # overrides:             # small per-client selector tweaks without a full profile file
+  #   pages:
+  #     campaign_modify:
+  #       success_text: "CAMPAIGN MODIFIED"
+
+defaults:                  # used by the CLI when an option is omitted
+  campaign_id: TESTCAMP
+  list_id: "101"
+  phone_code: "1"
+  duplicate_check: DUPCAMP
+  state_dir: state/example
+
+# Run window: an example weekday-evening window, Mon-Fri 5-8 PM.
+# Hours are evaluated in `timezone:` below (or a per-job `timezone:`).
+jobs:
+  - name: hopper-watch
+    type: hopper_watchdog
+    every: 5m
+    hours: "17:00-20:00"
+    days: mon-fri
+    params: {campaign_id: TESTCAMP, min_leads: 50, action: alert}
+
+  - name: dial-balance
+    type: dial_level_balancer
+    every: 2m
+    hours: "17:00-20:00"
+    days: mon-fri
+    enabled: false         # example rule; tune and enable deliberately
+    params: {campaign_id: TESTCAMP, min_level: 1.0, max_level: 3.0, step: 0.25}
+
+  - name: rotate-lists
+    type: list_rotation
+    every: 15m
+    hours: "17:00-20:00"
+    days: mon-fri
+    params: {campaign_id: TESTCAMP, lists: ["101", "102", "103"], min_dialable: 100}
+
+  - name: long-pauses
+    type: pause_monitor
+    every: 10m
+    params: {campaigns: [TESTCAMP], max_pause_seconds: 900, allowed_codes: [BREAK, LUNCH, TRAIN], action: report}
+
+  - name: nightly-dnc
+    type: dnc_sync
+    every: 24h
+    hours: "17:00-17:30"      # once, at the start of the window
+    days: mon-fri
+    params: {csv_path: data/dnc_requests.csv, campaign_id: SYSTEM_INTERNAL}
+
+  - name: lead-drop
+    type: lead_drop_folder
+    every: 10m
+    params: {pattern: "data/incoming/*.csv", list_id: "101", duplicate_check: DUPCAMP, archive_dir: data/processed}
+
+# IANA timezone for job windows (each job may override with `timezone:`) and dashboard display.
+timezone: America/New_York
+
+# Web dashboard: `vici -c config/example-client.yaml dashboard`
+dashboard:
+  title: Dialer Control
+  host: 127.0.0.1            # default; any non-loopback address is refused unless allow_remote: true
+  port: 8090
+  allow_remote: false        # only behind TLS (reverse proxy) or a VPN
+  secret_env: VICI_DASH_SECRET   # session signing key; set it so logins survive restarts
+  session_hours: 8
+  refresh_seconds: 10
+  users:                     # password = value of pass_env (plain, or a `vici hash-password` hash)
+    - {user: ops-admin, role: admin, pass_env: VICI_DASH_OPS_ADMIN_PASS}
+    - {user: floor, role: viewer, pass_env: VICI_DASH_FLOOR_PASS}
+  lists: ["101", "102", "103"]   # the API cannot enumerate lists; these plus lists named in jobs/defaults are shown
+  guardrails:                # enforced server-side on every preview AND apply
+    min_dial_level: 0
+    max_dial_level: 3.0
+    allowed_dial_methods: [MANUAL, RATIO, ADAPT_AVERAGE, ADAPT_HARD_LIMIT, ADAPT_TAPERED]
+    min_hopper_level: 1
+    max_hopper_level: 2000
+    protected_campaigns: []  # do-not-touch: no change of any kind from the dashboard
+    protected_lists: []
+    max_changes_per_batch: 25
+    keep_one_active_list: true
+  # presets:                 # strategy page (beta); defaults: conservative 1.0 / normal 2.0 / aggressive 3.0 (RATIO)
+  #   conservative: {label: Conservative, dial_method: RATIO, auto_dial_level: 1.0, description: "..."}
+
+# ============================================================ v0.4
+# Credentials: env vars, or an env-style KEY=VALUE file (chmod 600). Never put secrets in this YAML.
+secrets_file: secrets/example.env
+
+# Per-campaign / per-server VICIdial logins. Every operation is routed to the login that covers its campaign
+# (or user group); each login gets its own API client and its own isolated Selenium browser profile.
+logins:
+  - {name: main,      user_env: EX_MAIN_USER,  pass_env: EX_MAIN_PASS,  campaigns: ["*"]}
+  - {name: sales,     user_env: EX_SALES_USER, pass_env: EX_SALES_PASS, campaigns: [SALES], user_groups: [SALES_A, SALES_B]}
+  - {name: east-srv,  user_env: EX_EAST_USER,  pass_env: EX_EAST_PASS,  campaigns: [EAST1], server: "https://east.example.invalid"}
+  # - {name: agent-bot, kind: agent, user_env: ..., pass_env: ..., campaigns: [SALES]}
+
+# Per-campaign profiles: how each campaign is run. RBAC (who may touch it) stays with dashboard/MCP users.
+campaigns:
+  SALES:
+    objective: sale                       # appointment (default) | sale | contact | transfer | transfer_sale | value
+    login: sales                          # same as listing SALES under that login
+    balancer: {max_active_lists: 4, dial_level: {target_wait_sec: 8}}
+    guardrails: {max_dial_level: 2.5}     # max_drop_pct may only be lowered here, never raised above 3.0
+  APPTS:
+    objective: appointment
+    guardrails: {max_drop_pct: 2.0, protected_lists: ["9001"]}
+
+analytics:
+  source: db                              # db (read-only MySQL, preferred) | api (fallback) | synthetic
+  db: {host: 127.0.0.1, port: 3306, database: asterisk, user_env: EX_RO_DB_USER, pass_env: EX_RO_DB_PASS}
+  store: state/example/analytics.sqlite   # SQLite (WAL); monthly Parquet archives beside it
+  lookback_hours: 3                       # re-pull window each hourly run (late dispositions); idempotent
+  retention: {raw_days: 45, hourly_days: 400, archive: true}
+  # Status mapping (defaults come from VICIdial's status flags):
+  # sale_statuses: [SALE, UPSELL]
+  # appointment_statuses: [APPT, APPTSET]
+  # transfer_statuses: [XFER]
+  list_types: {"3001": Landline, "3002": Mobile}          # explicit list -> type
+  list_type_rules: [{match: "(?i)aged", type: Aged}]       # regex on list name
+  balancer:
+    objective: appointment
+    max_active_lists: 3
+    min_active_lists: 2
+    min_dialable: 200
+    dial_level: {target_wait_sec: 10, wait_tolerance_sec: 3, drop_buffer_pct: 0.5, max_change: 0.5, recent_hours: 3}
+
+mcp:
+  allow_writes: false                     # server-wide switch; a client also needs allow_writes + role admin
+  stdio_client: desktop                   # who a stdio process acts as
+  clients:
+    - {name: desktop, token_env: EX_MCP_DESKTOP_TOKEN, role: admin, allow_writes: true, campaigns: [SALES]}
+    - {name: analyst, token_env: EX_MCP_ANALYST_TOKEN, role: viewer}
+
+# Analytics jobs (add to jobs: above):
+#   - {name: collect,  type: analytics_collect, every: 1h}
+#   - {name: retrain,  type: model_retrain,     every: 7d, days: sun, hours: "02-04"}
+#   - {name: balance,  type: balancer_v2,       every: 1h, hours: "09-21", params: {campaigns: [SALES], apply: false}}
+# DNC: run `vici dnc scrub leads.csv -b federal.txt --vicidial-dnc` (cron) before each list load

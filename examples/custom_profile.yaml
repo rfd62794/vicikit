@@ -1,0 +1,21 @@
+# Example per-client selector profile. Only list what differs from the
+# built-in default; everything else is inherited.
+# Use it with:  selenium: {profile: ../examples/custom_profile.yaml}
+extends: default
+name: acme-custom-skin
+
+login:
+  strategy: form                       # this client fronts VICIdial with a login form
+  logged_in_marker: "css:#main-menu"
+  form:
+    url: /login.php
+    user: "id:username"
+    password: "id:password"
+    submit: "css:button[type=submit]"
+
+pages:
+  campaign_modify:
+    success_text: "CAMPAIGN MODIFIED"
+  agents:
+    url: /vicidial/AST_timeonVDADall.php?RR=4&DB=0
+    columns: {"AGENT": user, "STATUS": status, "MM:SS": mmss, "CAMPAIGN": campaign_id}

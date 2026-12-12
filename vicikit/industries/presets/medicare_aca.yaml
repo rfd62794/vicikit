@@ -1,0 +1,122 @@
+name: medicare_aca
+title: Medicare Advantage / Supplement and ACA health
+vertical: insurance
+summary: >-
+  Licensed agents (TPMOs) enrolling Medicare beneficiaries in MA/PDP/Medigap and under-65s in ACA
+  marketplace plans. Heavily inbound (TV/digital pay-per-call) because CMS bans unsolicited calls;
+  outbound only to consumers who asked to be contacted (business reply cards, web requests) and to
+  existing clients for plan business. Seasonal peaks: AEP Oct 15-Dec 7, ACA OEP Nov 1-Jan 15.
+direction: {outbound: 0.35, inbound: 0.65}
+lab: {slot: 1, campaign_id: IMEDI}
+campaign:
+  campaign_name: IND Medicare and ACA
+  dial_method: RATIO
+  auto_dial_level: 1.5
+  max_drop_pct: 1.5
+  target_wait_sec: 12
+  hopper_level: 60
+  lead_order: DOWN COUNT
+  dial_timeout: 26
+  local_call_time: 9am-9pm
+  amd: false
+  recording: ALLCALLS
+  dial_statuses: [NEW, NA, B, CALLBK, SOAREQ]
+statuses:
+  - {status: ENRL, name: Enrolled, stage: conversion, human_answered: true, sale: true, customer_contact: true, completed: true}
+  - {status: SOA, name: SOA recorded - appointment, stage: qualify, human_answered: true, customer_contact: true}
+  - {status: SOAREQ, name: SOA requested - call back, stage: qualify, human_answered: true, customer_contact: true, scheduled_callback: true}
+  - {status: APPT, name: Personal appointment set, stage: conversion, human_answered: true, customer_contact: true}
+  - {status: NOTELG, name: Not eligible / no SEP, stage: none, human_answered: true, customer_contact: true, unworkable: true, completed: true}
+  - {status: KEEPPL, name: Keeping current plan, stage: contact, human_answered: true, customer_contact: true, not_interested: true, completed: true}
+  - {status: DNCMED, name: Do not contact (CMS opt-out), stage: dnc, human_answered: true, dnc: true, customer_contact: true, completed: true}
+funnel:
+  objective: sale
+  contact: [ENRL, SOA, SOAREQ, APPT, NOTELG, KEEPPL, NI, CALLBK]
+  qualify: [SOA, SOAREQ, APPT, ENRL]
+  conversion: [ENRL]
+cadence:
+  speed_to_lead_sec: 120
+  max_attempts: 6
+  max_attempts_per_day: 2
+  retry_minutes: {NA: 240, B: 30, CALLBK: 0, SOAREQ: 60}
+  schedule: "only consumers who requested contact (BRC/web/inbound); day 0 x2, days 1-5 x1; stop at 6 attempts or opt-out"
+  recycle: {after_days: 30, to_tier: aged_request, resets: 1}
+  callbacks: SOA must be agreed and recorded before the personal marketing appointment (no 48 h wait from CY2027)
+  lead_scoring: "T65 date proximity, SEP trigger (move, Medicaid change), plan-count in ZIP, inbound > BRC > web"
+lists:
+  - {tier: inbound_ppc, list_type: INBOUND_CALL, name: Inbound pay-per-call callbacks, source: tv_ppc_inbound, share: 0.35, rank: [75, 99], age_days: [0, 0], consent_rate: 1.0, consent_type: inbound_initiated, cost_usd: [25, 125], mobile_rate: 0.55,
+     sim: {human: 0.7, machine: 0.15, busy: 0.03, disconnected: 0.01, conversion: 0.22, dnc: 0.0, callback_interest: 0.15}}
+  - {tier: brc, list_type: DIRECT_MAIL, name: Business reply cards (requested contact), source: brc_mailer, share: 0.25, rank: [55, 85], age_days: [1, 21], consent_rate: 1.0, consent_type: pec, cost_usd: [20, 45], mobile_rate: 0.3,
+     sim: {human: 0.45, machine: 0.25, busy: 0.04, disconnected: 0.03, conversion: 0.1, dnc: 0.02, callback_interest: 0.15}}
+  - {tier: web_request, list_type: WEB_FRESH, name: Web quote requests <72h, source: comparison_site, share: 0.25, rank: [50, 90], age_days: [0, 3], consent_rate: 0.97, consent_type: pewc, cost_usd: [8, 70], mobile_rate: 0.75,
+     sim: {human: 0.4, machine: 0.25, busy: 0.03, disconnected: 0.04, conversion: 0.08, dnc: 0.02, callback_interest: 0.12}}
+  - {tier: aged_request, list_type: AGED_90, name: Aged requests 30-365d (consent on file), source: aged_lead_store, share: 0.15, rank: [10, 45], age_days: [30, 365], consent_rate: 0.8, consent_type: pewc, cost_usd: [0.75, 5], mobile_rate: 0.6,
+     sim: {human: 0.22, machine: 0.32, busy: 0.05, disconnected: 0.1, conversion: 0.02, dnc: 0.06, callback_interest: 0.05}}
+compliance:
+  ruleset: cms_medicare
+  consent: [inbound_initiated, pec, pewc]
+  calling_hours: {start: "09:00", end: "20:00"}
+  state_overrides: {FL: {end: "20:00", max_calls_24h: 3}, OK: {end: "20:00", max_calls_24h: 3}}
+  dnc: [national, state, internal, plan_business_optout]
+  recording_disclosure: true
+  call_recording_retention_years: 6
+  licensing: "State health license + carrier appointment + annual AHIP/plan certification for the plan year; ACA also needs FFM/SBE registration."
+  notes:
+    - 42 CFR 422.2264 / 423.2264 bans unsolicited telephone contact (cold calls, robocalls, texts, voicemails), including calls based on referrals; a call is not unsolicited if the beneficiary gave consent or initiated contact.
+    - From CY2027 (marketing from Oct 1 2026) the SOA must be agreed and recorded before the personal marketing appointment; the 48-hour wait is removed; the TPMO disclaimer must be said before benefits are discussed.
+    - TPMOs must record marketing, sales and enrollment calls in full and keep them (6 years per CMS record retention).
+    - No marketing of plan benefits before Oct 1 for the next plan year; enrollment windows (AEP, OEP, SEPs) gate what can be sold.
+ivr:
+  template: inbound_sales_seasonal
+  greeting: "You've reached a licensed insurance agency. This call is recorded. We do not offer every plan available in your area."
+  menu: [{digit: "1", label: Medicare plans, queue: MED_SALES}, {digit: "2", label: Under 65 / ACA, queue: ACA_SALES}, {digit: "3", label: Existing client service, queue: MED_SERVICE}]
+  queues:
+    - {name: MED_SALES, skills: [medicare_cert, spanish_optional], sla: {answer_pct: 80, within_sec: 30}, overflow: callback}
+    - {name: ACA_SALES, skills: [ffm_registered], sla: {answer_pct: 80, within_sec: 30}, overflow: callback}
+    - {name: MED_SERVICE, skills: [service], sla: {answer_pct: 80, within_sec: 60}, overflow: voicemail}
+qa_scorecard:
+  - {item: "TPMO disclaimer read verbatim before benefits discussed", weight: 20, critical: true}
+  - {item: "Recorded-line notice and agent name / license", weight: 10, critical: true}
+  - {item: "SOA products agreed and recorded before plan discussion", weight: 15, critical: true}
+  - {item: "Needs analysis - doctors, drugs, pharmacy, budget", weight: 15}
+  - {item: "Eligibility and election period verified (AEP / OEP / SEP)", weight: 10, critical: true}
+  - {item: "Plan comparison accurate, no prohibited terms ('free', 'best')", weight: 15, critical: true}
+  - {item: "Enrollment summary and next steps / plan contact info", weight: 10}
+  - {item: "Empathy and plain language for seniors", weight: 5}
+crm_pipeline: [Inquiry, SOA recorded, Needs analysis, Plan presented, Application submitted, Enrolled, Effective, Retained (12 mo)]
+kpis:
+  contact_rate: [0.25, 0.5]
+  enroll_rate_per_contact: [0.1, 0.3]
+  inbound_conversion: [0.2, 0.4]
+  aht_sec: [1800, 3600]
+  service_level: "80/30 in AEP"
+lead_sources:
+  - {type: "inbound pay-per-call (TV, digital)", cost: "$25-$125 per call", quality: high}
+  - {type: business reply cards, cost: "$20-$45", quality: mid-high}
+  - {type: exclusive web lead, cost: "$25-$70", quality: mid}
+  - {type: shared web lead, cost: "$8-$15", quality: low-mid}
+  - {type: aged lead, cost: "$0.75-$5", quality: low}
+generator:
+  fields:
+    age: {type: int, min: 26, max: 89}
+    product_line: {type: expr, expr: "'medicare' if age >= 64 else 'aca'"}
+    current_coverage: {type: choice, values: [original_medicare, medicare_advantage, medigap, employer, marketplace, uninsured, medicaid], weights: [20, 30, 12, 10, 12, 8, 8]}
+    t65_days: {type: expr, expr: "max(0, (65 - age) * 365) if age < 66 else 0"}
+    sep_trigger: {type: choice, values: [none, moved, lost_coverage, medicaid_change, aep, oep], weights: [30, 10, 10, 8, 30, 12]}
+    rx_count: {type: int, min: 0, max: 9}
+    household_size: {type: int, min: 1, max: 5}
+    income_fpl_pct: {type: lognormal, median: 220, sigma: 0.45, min: 90, max: 600, round: 5}
+    preferred_language: {type: choice, values: [English, Spanish, Other], weights: [82, 14, 4]}
+components:
+  dialer_modes: [inbound queues (primary), RATIO for requested-contact callbacks, MANUAL]
+  inbound: seasonal IVR (Medicare / ACA / service), skills routing by certification and language, virtual hold callbacks
+  compliance: CMS unsolicited-contact block (consent or inbound required), SOA-before-appointment gate, 6-year recording retention, plan-business opt-out list
+  speech_qa: 100% scoring for TPMO disclaimer and SOA (critical), prohibited-term detection
+  crm: enrollment pipeline with effective date and 12-month retention
+  balancer_objective: sale
+sources:
+  - https://www.ecfr.gov/current/title-42/chapter-IV/subchapter-B/part-422/subpart-V
+  - https://www.cms.gov/files/document/medicare-oep-marketing-guidelines-2026.pdf
+  - https://www.cms.gov/files/document/cy2027-agent-broker-training-testing-guidelines-pdf.pdf
+  - https://seniorleadsco.com/pricing
+  - https://www.getinsureleads.com/blog/insurance-leads-cost-per-lead

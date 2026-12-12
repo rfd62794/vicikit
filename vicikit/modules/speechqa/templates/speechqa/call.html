@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "speechqa/_macros.html" import style, score, mark %}
+{% block title %}{{ c.call_id }} · Speech QA{% endblock %}
+{% block body %}
+{{ style() }}
+<div class="page-head"><h1>{{ c.call_id }} <span class="sq-h1s">{{ score(c.score) }}</span> {% if c.auto_failed %}<span class="sq-tag critical">AUTO-FAIL</span>{% elif c.passed %}<span class="sq-tag ok">PASS</span>{% else %}<span class="sq-tag major">BELOW PASS MARK</span>{% endif %}</h1>
+<div class="muted small"><a href="{{ url_for('speechqa.agent', agent=c.agent) }}">{{ c.agent }}</a> ({{ c.persona }}, {{ c.team }}) · {{ c.list_type }} · {{ c.started_at[:16].replace('T',' ') }} · {{ '%.0f'|format(c.duration) }}s · {{ 'dual-channel' if c.stereo else 'mono, diarized by voice clustering' }} · engine {{ c.engine }} ({{ c.transcribe_sec }}s){% if c.wer is not none %} · WER {{ '%.0f'|format(c.wer*100) }}%{% endif %}{% if c.diar_acc is not none %} · diarization {{ '%.0f'|format(c.diar_acc*100) }}%{% endif %}</div></div>
+<section class="card"><audio controls preload="none" src="{{ url_for('speechqa.audio_file', call_id=c.call_id) }}"></audio>
+{{ timeline }}
+<div class="muted small">Blue = agent speech, purple = customer. Shaded orange = dead air, red = talk-over, triangles = flags.</div></section>
+<div class="sq-2col">
+<section class="card"><h2>Scorecard — {{ card.form }}</h2>
+<table class="compact"><thead><tr><th>Criterion</th><th>Result</th><th>Evidence</th></tr></thead><tbody>
+{% for r in card.results %}<tr><td><b>{{ r.label }}</b>{% if r.critical %} <span class="sq-tag critical">critical</span>{% endif %}{% if r.auto_fail %} <span class="sq-tag major">auto-fail</span>{% endif %}</td>
+<td>{{ mark(r.passed) }}{% if r.score is not none and r.passed is not none %}<div class="muted small">{{ '%.0f'|format(r.score*100) }}%</div>{% endif %}</td><td class="small">{{ r.detail }}</td></tr>{% endfor %}
+</tbody></table>
+<h2 class="sq-mt">Talk, tone &amp; pace</h2>
+<table class="compact"><tbody>
+<tr><td>Agent talk ratio</td><td><b>{{ '%.0f'|format((metrics.talk_ratio or 0)*100) }}%</b> ({{ metrics.agent_talk_sec }}s agent / {{ metrics.customer_talk_sec }}s customer)</td></tr>
+<tr><td>Customer sentiment</td><td>{{ '%+.2f'|format(metrics.customer_sentiment or 0) }} overall · {{ '%+.2f'|format(metrics.customer_end_sentiment or 0) }} at the end</td></tr>
+<tr><td>Agent tone</td><td>{{ '%+.2f'|format(metrics.agent_tone or 0) }}</td></tr>
+<tr><td>Dead air</td><td>{{ metrics.dead_air_events or 0 }} gap(s), {{ metrics.dead_air_sec or 0 }}s</td></tr>
+<tr><td>Agent talk-overs</td><td>{{ metrics.agent_talkovers if metrics.agent_talkovers is not none else 'n/a (mono)' }}</td></tr></tbody></table>
+{% if c.flags %}<h2 class="sq-mt">Flags</h2>{% for f in c.flags %}<div class="sq-ev"><span class="sq-tag {{ f.severity }}">{{ crit_label.get(f.kind, f.kind) }}</span> {{ f.t|qa_ts }} {{ f.phrase }} {{ f.text[:90] }}</div>{% endfor %}{% endif %}
+</section>
+<section class="card"><h2>Transcript</h2>
+{% for u in utts %}<div class="sq-utt {{ u.speaker }} {{ 'flag ' + u.flags[0].severity if u.flags }}"><div class="who">{{ u.speaker }}</div><div class="tm">{{ u.start|qa_ts }}</div>
+<div>{{ u.text }}{% for f in u.flags %}<div><span class="sq-tag {{ f.severity }}">{{ crit_label.get(f.kind, f.kind) }}{% if f.phrase %}: {{ f.phrase }}{% endif %}</span></div>{% endfor %}</div></div>{% endfor %}
+</section></div>
+{% endblock %}

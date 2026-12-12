@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Not allowed{% endblock %}
+{% block body %}
+<div class="page-head"><h1>Change not allowed</h1><div class="muted small">Nothing was sent to the dialer. The attempt is recorded in the audit log.</div></div>
+<section class="card flash-error"><ul>{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul></section>
+<div class="actions"><a class="btn btn-primary" href="{{ back }}">Back</a></div>
+{% endblock %}

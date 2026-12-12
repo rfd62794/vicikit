@@ -1,0 +1,9 @@
+{% extends "crm/_base.html" %}
+{% from "crm/_macros.html" import badge, stagebar, csrf with context %}
+{% block title %}Import{% endblock %}
+{% block crm %}
+<div class="page-head"><h1>Load synthetic leads</h1><div class="muted">Fake people only: obviously synthetic names, 555-01xx numbers, example.com e-mail. Re-running with the same seed is idempotent. Generator: {{ 'industries module (consent, line type, industry fields)' if health.industries_module else 'built-in (basic fields)' }}.</div></div>
+<div class="card mw560"><form method="post" class="stack">{{ csrf() }}
+<label>Industry<select name="industry">{% for i in industries %}<option value="{{ i.name }}">{{ i.title }} ({{ i.leads }} loaded)</option>{% endfor %}</select></label>
+<label>How many<input name="n" type="number" value="200" min="1" max="5000"></label><button class="btn btn-primary">Generate and import</button></form></div>
+{% endblock %}

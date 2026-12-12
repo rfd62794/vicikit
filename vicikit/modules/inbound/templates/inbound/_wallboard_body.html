@@ -1,0 +1,75 @@
+{% set t = wb.totals %}
+{% macro kpi(label, val, cls='', sub='') %}<div class="ib-kpi {{ cls }}"><div class="n">{{ val|safe }}</div><div class="l">{{ label }}</div>{% if sub %}<div class="muted small">{{ sub }}</div>{% endif %}</div>{% endmacro %}
+<section class="ib-kpis">
+  {{ kpi('Waiting now', t.waiting, 'bad' if t.waiting >= 5 else 'warn' if t.waiting else '', 'longest ' ~ (t.longest_wait|dur)) }}
+  {{ kpi('On calls', t.in_call, '', t.in_ivr ~ ' in IVR') }}
+  {{ kpi('Agents ready', wb.agent_counts.ready, 'good' if wb.agent_counts.ready else 'bad', (wb.agent_counts.on_call + wb.agent_counts.ringing) ~ ' busy · ' ~ wb.agent_counts.paused ~ ' paused') }}
+  {{ kpi('Service level', (('%.0f'|format(t.sla_pct) ~ '<small>%</small>') if t.sla_pct is not none else '–'), 'good' if (t.sla_pct or 0) >= 80 else 'warn' if t.sla_pct is not none and t.sla_pct >= 60 else 'bad' if t.sla_pct is not none else '', 'answered ≤ ' ~ sla ~ 's') }}
+  {{ kpi('Abandon rate', ('%.1f'|format(t.abandon_pct) ~ '<small>%</small>'), 'good' if t.abandon_pct < 5 else 'warn' if t.abandon_pct < 10 else 'bad', t.abandoned ~ ' abandoned') }}
+  {{ kpi('ASA / AHT', ((t.asa|dur) ~ ' <small>/ ' ~ (t.aht|dur) ~ '</small>'), '', t.answered ~ ' answered of ' ~ t.offered) }}
+</section>
+
+<section class="card">
+    <h2>Queues <span class="muted small">· {{ wb.window }}</span></h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Queue</th><th class="num">Waiting</th><th class="num">Longest</th><th class="num">On call</th><th>Agents ready / busy / paused</th>
+        <th class="num">Offered</th><th class="num">Answered</th><th class="num">Aband.</th><th class="num">SL %</th><th class="num">ASA</th><th class="num">AHT</th><th class="num">CB</th></tr></thead>
+      <tbody>
+      {% for q in wb.queues %}
+        <tr><td><b>{{ q.title }}</b><div class="muted small">{{ tenants_cfg[q.tenant].title }} · <code>{{ q.queue }}</code></div></td>
+          <td class="num">{% if q.waiting %}<span class="badge bad">{{ q.waiting }}</span>{% else %}0{% endif %}</td>
+          <td class="num">{{ q.longest_wait|dur if q.waiting else '–' }}</td>
+          <td class="num">{{ q.in_call }}</td>
+          <td><span class="st st-ready">{{ q.agents.ready }}</span> <span class="st st-on_call">{{ q.agents.on_call }}</span> <span class="st st-paused">{{ q.agents.paused }}</span></td>
+          <td class="num">{{ q.offered }}</td><td class="num">{{ q.answered }}</td>
+          <td class="num">{{ q.abandoned }}{% if q.offered %} <span class="muted small">({{ '%.0f'|format(q.abandon_pct) }}%)</span>{% endif %}</td>
+          <td class="num">{% if q.sla_pct is none %}–{% else %}<span class="badge {{ 'good' if q.sla_pct >= 80 else 'warn' if q.sla_pct >= 60 else 'bad' }}">{{ '%.0f'|format(q.sla_pct) }}</span>{% endif %}</td>
+          <td class="num">{{ q.asa|dur }}</td><td class="num">{{ q.aht|dur }}</td><td class="num">{{ q.callbacks }}</td></tr>
+      {% endfor %}
+      </tbody></table></div>
+  </section>
+<div class="ib-grid">
+<div>
+  <section class="card">
+    <h2>Calls per hour</h2>
+    {{ chart }}
+    <div class="ib-legend"><span><i class="lg-ans"></i>answered</span><span><i class="lg-ab"></i>abandoned</span><span><i class="lg-oth"></i>other (self-service, voicemail, callback, in progress)</span></div>
+  </section>
+
+  <section class="card">
+    <h2>Calls in progress <span class="muted small">· {{ live|length }}</span></h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Since</th><th>Business line</th><th>Caller</th><th>Where</th><th>Queue / agent</th><th class="num">Elapsed</th></tr></thead>
+      <tbody>
+      {% for c in live %}
+        <tr><td>{{ c.offered|hhmmss }}</td><td>{{ tenants_cfg[c.tenant].title if c.tenant in tenants_cfg else c.tenant }}</td>
+          <td><a href="{{ url_for('inbound.call', call_id=c.call_id) }}">{{ c.ani|phone }}</a></td>
+          <td>{% if c.status == 'answered' %}<span class="st st-on_call">talking</span>{% elif c.status == 'queued' %}<span class="st st-paused">waiting</span>{% else %}<span class="st">IVR</span>{% endif %}</td>
+          <td>{{ c.queue or '–' }}{% if c.agent %} → <b>{{ c.agent }}</b>{% endif %}</td>
+          <td class="num">{{ (wb.now - c.offered)|dur }}</td></tr>
+      {% else %}<tr><td colspan="6" class="muted">No calls in progress.</td></tr>{% endfor %}
+      </tbody></table></div>
+  </section>
+</div>
+
+<div>
+  <section class="card">
+    <h2>Business lines</h2>
+    {% for r in wb.tenants %}{% if not ten or ten == r.tenant %}
+    <div class="mb10"><b>{{ r.title }}</b> <span class="muted small">{{ r.industry }}</span>
+      <div class="muted small">{{ r.offered }} offered · {{ r.answered }} answered · {{ r.abandoned }} abandoned · {{ r.self_served }} self-served
+        ({{ '%.0f'|format(r.containment_pct) if r.containment_pct is not none else '–' }}% contained) · {{ r.after_hours }} after-hours · {{ r.blocked }} blocked by gate</div></div>
+    {% endif %}{% endfor %}
+  </section>
+  <section class="card">
+    <h2>Agents</h2>
+    <div class="ib-agents">
+    {% for a in wb.agents %}
+      <div class="ib-agent s-{{ a.state }}"><div><div class="nm">{{ a.name }}</div><div class="sub">{{ a.agent }} · {{ a.handled }} calls</div></div>
+        <div class="tr"><span class="st st-{{ a.state }}">{{ a.state|replace('_',' ') }}{% if a.reason %}: {{ a.reason }}{% endif %}</span>
+          {% if a.in_state is not none and a.state != 'logged_out' %}<div class="sub">{{ a.in_state|dur }}</div>{% endif %}</div></div>
+    {% endfor %}
+    </div>
+  </section>
+</div>
+</div>

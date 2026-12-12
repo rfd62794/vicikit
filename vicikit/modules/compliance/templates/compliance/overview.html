@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% import "compliance/_macros.html" as m %}
+{% block title %}Compliance{% endblock %}
+{% block body %}
+<div class="page-head row-between"><div><h1>Outbound compliance control plane</h1>
+ <div class="muted small">One pre-dial gate for every dialer and flow. Rule pack <b>{{ o.rulepack }}</b> · mode <b>{{ o.mode }}</b> · synthetic lab data, not legal advice.</div></div>
+ <div>{% if o.chains.ok %}<span class="badge ok">evidence chains intact · {{ o.chains.decisions.rows }} decisions · {{ o.chains.consent.rows }} ledger rows</span>{% else %}<span class="badge bad">EVIDENCE CHAIN BROKEN</span>{% endif %}</div></div>
+<section class="kpis">
+ <div class="kpi"><div class="kpi-n">{{ o.last24h.decisions }}</div><div class="kpi-l">gate decisions · 24 h</div><div class="kpi-s"><span class="st st-ready">allowed {{ o.last24h.allowed }}</span><span class="st st-dead">blocked {{ o.last24h.blocked }}</span></div></div>
+ <div class="kpi"><div class="kpi-n">{{ o.last24h.blocked_pct }}<span>%</span></div><div class="kpi-l">blocked before dialing</div>{% if o.last24h.shadow_would_block %}<div class="kpi-s"><span class="st st-paused">shadow would-block {{ o.last24h.shadow_would_block }}</span></div>{% endif %}</div>
+ <div class="kpi"><div class="kpi-n">{{ o.revocations.total }}</div><div class="kpi-l">revocations honoured</div><div class="kpi-s">{% if o.revocations.late %}<span class="st st-dead">{{ o.revocations.late }} past 10 business days</span>{% else %}<span class="st st-ready">all within SLA</span>{% endif %}</div></div>
+ <div class="kpi"><div class="kpi-n">{{ o.counts.get('internal_dnc', 0) }}</div><div class="kpi-l">internal DNC numbers</div></div>
+</section>
+<div class="grid2">
+ <section class="card"><h2>Why calls were blocked <span class="muted small">(all time)</span></h2>
+  {% set tot = o.all_time.blocked or 1 %}
+  <table><tbody>{% for r in o.all_time.reasons %}<tr><td>{{ m.reason(r.reason) }}</td><td class="num">{{ r.n }}</td><td width="45%">{{ m.bar(r.n, o.all_time.decisions) }}</td></tr>
+   {% else %}<tr><td class="muted">No decisions yet. Load the synthetic universe on <a href="{{ url_for('compliance.lists') }}">Lists</a>, then run the stub dialer on <a href="{{ url_for('compliance.abandon') }}">Abandon guard</a>.</td></tr>{% endfor %}</tbody></table></section>
+ <section class="card"><h2>3% abandon guard</h2>
+  <table><tbody>{% for a in o.abandon %}<tr><td><b>{{ a.campaign }}</b></td><td>{{ m.status(a.status) }}</td><td>{{ m.gauge(a) }}</td><td class="num">{{ '%.2f'|format(a.effective) if a.effective is not none else '–' }}%</td></tr>
+   {% else %}<tr><td class="muted">No campaigns reporting yet.</td></tr>{% endfor %}</tbody></table>
+  <p class="muted small">Ceiling {{ rules.abandon_ceiling }}%; the guard blocks auto-dial at the ceiling and warns from {{ rules.abandon_watch }}%.</p></section>
+</div>
+<div class="grid2">
+ <section class="card"><h2>Suppression lists</h2><div class="table-wrap"><table>
+  <thead><tr><th>List</th><th>As of</th><th>Age</th><th class="num">Numbers</th></tr></thead><tbody>
+  {% for v in o.freshness if v.kind != 'state' %}<tr><td>{{ v.kind }}:{{ v.scope }}</td><td>{{ v.as_of }}</td>
+   <td>{{ v.age_days }} d {% if v.stale %}<span class="badge bad">stale &gt; 31 d</span>{% else %}<span class="badge ok">fresh</span>{% endif %}</td><td class="num">{{ '{:,}'.format(v.count) }}</td></tr>
+  {% endfor %}{% set sts = o.freshness|selectattr('kind','equalto','state')|list %}{% if sts %}<tr><td>state DNC × {{ sts|length }}</td><td>{{ sts|map(attribute='as_of')|min }}</td><td>{{ sts|map(attribute='age_days')|max }} d</td><td class="num">{{ '{:,}'.format(sts|sum(attribute='count')) }}</td></tr>{% endif %}
+  {% if not o.freshness %}<tr><td colspan="4" class="muted">No lists loaded: every auto-dial is blocked (NATIONAL_DNC_MISSING).</td></tr>{% endif %}</tbody></table></div></section>
+ <section class="card"><h2>Consent age <span class="muted small">(grants)</span></h2>
+  {% set mx = o.aging.values()|max or 1 %}<table><tbody>{% for k, n in o.aging.items() %}<tr><td>{{ k }}</td><td class="num">{{ n }}</td><td width="55%">{{ m.bar(n, mx, '#7a4fe0') }}</td></tr>{% endfor %}</tbody></table>
+  <h2>Gates on the platform bus</h2>
+  <div>{% for g, hs in o.gates.items() %}<span class="chip">{{ g }}</span><span class="muted small">{{ hs|join(', ') }}</span> {% endfor %}</div></section>
+</div>
+{% endblock %}

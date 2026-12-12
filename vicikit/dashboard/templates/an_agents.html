@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_range.html" import range_form, pct, dur %}
+{% block title %}Agent performance{% endblock %}
+{% block body %}
+<div class="page-head"><h1>Agent performance</h1>
+  <div class="muted small">From vicidial_agent_log rollups. Conversion = sales ÷ contacts handled; utilization = (talk + dispo + dead) ÷ logged-in time. Teams are VICIdial user groups.</div></div>
+{{ range_form(rng, since, until, {'metric': metric}) }}
+<div class="grid2">
+<section class="card"><div class="head-row"><h2>Leaderboard</h2>
+  <div class="tabs">{% for k, v in [('sales','Sales'),('conversion_rate','Conversion'),('sales_per_hour','Sales/hr'),('utilization','Utilization')] %}<a class="{{ 'on' if k == metric }}" href="?{{ {'metric': k, 'days': rng.days, 'since': rng.since or '', 'until': rng.until or ''}|urlencode }}">{{ v }}</a>{% endfor %}</div></div>
+  <table class="compact"><thead><tr><th>#</th><th>Agent</th><th>Team</th><th class="num">Sales</th><th class="num">Conv %</th><th class="num">Sales/hr</th><th class="num">Util %</th></tr></thead>
+  <tbody>{% for r in board %}<tr><td>{{ r.rank }}</td><td><b>{{ r.user }}</b></td><td>{{ r.user_group }}</td><td class="num">{{ r.sales }}</td><td class="num">{{ pct(r.conversion_rate, 1) }}</td><td class="num">{{ pct(r.sales_per_hour) }}</td><td class="num">{{ pct(r.utilization, 1) }}</td></tr>
+  {% else %}<tr><td colspan="7" class="muted">Nobody with enough contacts in this period.</td></tr>{% endfor %}</tbody></table>
+  <p class="muted small">Agents need 20+ contacts in the period to rank.</p></section>
+<section class="card"><div class="head-row"><h2>Teams</h2><a class="btn btn-ghost btn-sm" href="{{ url_for('analytics_export', kind='teams', **request.args) }}">Export CSV</a></div>
+  <table class="compact"><thead><tr><th>Team</th><th class="num">Agents</th><th class="num">Calls</th><th class="num">Sales</th><th class="num">Conv %</th><th class="num">Util %</th><th class="num">Avg talk</th></tr></thead>
+  <tbody>{% for r in teams %}<tr><td><a href="{{ url_for('team_page', group=r.user_group) }}"><b>{{ r.user_group }}</b></a></td><td class="num">{{ r.agents }}</td><td class="num">{{ '{:,}'.format(r.calls) }}</td><td class="num">{{ r.sales }}</td><td class="num">{{ pct(r.conversion_rate, 1) }}</td><td class="num">{{ pct(r.utilization, 1) }}</td><td class="num">{{ r.avg_talk_sec|int if r.avg_talk_sec else '—' }}s</td></tr>{% endfor %}</tbody></table></section>
+</div>
+<section class="card"><div class="head-row"><h2>All agents</h2><a class="btn btn-ghost btn-sm" href="{{ url_for('analytics_export', kind='agents', **request.args) }}">Export CSV</a></div>
+<div class="table-wrap"><table>
+  <thead><tr><th>Agent</th><th>Team</th><th class="num">Days</th><th class="num">Calls</th><th class="num">Contacts</th><th class="num">Sales</th><th class="num">Conv %</th><th class="num">Sales/hr</th><th class="num">Talk</th><th class="num">Wait</th><th class="num">Pause</th><th class="num">Dispo</th><th class="num">Util %</th></tr></thead>
+  <tbody>{% for r in agents %}<tr><td><b>{{ r.user }}</b></td><td>{{ r.user_group }}</td><td class="num">{{ r.days }}</td><td class="num">{{ '{:,}'.format(r.calls) }}</td><td class="num">{{ '{:,}'.format(r.contacts) }}</td><td class="num">{{ r.sales }}</td><td class="num">{{ pct(r.conversion_rate, 1) }}</td><td class="num">{{ pct(r.sales_per_hour) }}</td><td class="num">{{ dur(r.talk_sec) }}</td><td class="num">{{ dur(r.wait_sec) }}</td><td class="num">{{ dur(r.pause_sec) }}</td><td class="num">{{ dur(r.dispo_sec) }}</td><td class="num">{{ pct(r.utilization, 1) }}</td></tr>
+  {% else %}<tr><td colspan="13" class="muted">No agent history in this period.</td></tr>{% endfor %}</tbody></table></div>
+  <p class="muted small">Times are h:mm totals for the period.</p></section>
+{% endblock %}

@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Dialer settings{% endblock %}
+{% block body %}
+<div class="page-head">
+  <h1>Dialer settings</h1>
+  <div class="muted small">Edit the values, then <b>Preview changes</b>. Nothing is sent to the dialer until you confirm the diff.</div>
+</div>
+{% if not is_admin %}<div class="flash flash-info">You are signed in as a <b>viewer</b>: settings are read-only.</div>{% endif %}
+<div class="guard card subtle">
+  <b>Guardrails</b> (enforced on the server):
+  dial level {{ g_.min_dial_level }}–{{ g_.max_dial_level }} ·
+  methods {{ g_.allowed_dial_methods|join(', ') }} ·
+  hopper {{ g_.min_hopper_level }}–{{ g_.max_hopper_level }} ·
+  max {{ g_.max_changes_per_batch }} changes per batch
+  {% if g_.keep_one_active_list %} · active campaigns keep ≥1 active list{% endif %}
+  {% if g_.protected_campaigns or g_.protected_lists %}<br>Do-not-touch: {{ (g_.protected_campaigns + g_.protected_lists)|join(', ') }}{% endif %}
+</div>
+<form method="post" action="{{ url_for('settings_preview') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <section class="card">
+    <h2>Campaigns</h2>
+    <div class="table-wrap"><table class="form-table">
+      <thead><tr><th>Campaign</th><th>Active</th><th>Dial method</th><th>Dial level</th><th>Hopper level</th><th>List order</th></tr></thead>
+      <tbody>
+      {% for c in snap.campaigns %}
+        {% set locked = c.campaign_id in g_.protected_campaigns %}
+        {% set dis = 'disabled' if (locked or not is_admin) else '' %}
+        <tr>
+          <td><b>{{ c.campaign_id }}</b>{% if locked %} <span class="badge lock">locked</span>{% endif %}<div class="muted small">{{ c.campaign_name }}</div></td>
+          <td><select name="c__{{ c.campaign_id }}__active" {{ dis }}>
+              {% for v in ['Y','N'] %}<option value="{{ v }}" {{ 'selected' if c.active == v }}>{{ v }}</option>{% endfor %}</select></td>
+          <td><select name="c__{{ c.campaign_id }}__dial_method" {{ dis }}>
+              {% for m in dial_methods %}<option value="{{ m }}" {{ 'selected' if c.dial_method == m }}>{{ m }}</option>{% endfor %}</select></td>
+          <td><input type="number" name="c__{{ c.campaign_id }}__auto_dial_level" value="{{ c.dial_level|val if c.dial_level is not none else '' }}"
+                     step="0.25" min="{{ g_.min_dial_level }}" max="{{ g_.max_dial_level }}" class="w-num" {{ dis }}></td>
+          <td><input type="number" name="c__{{ c.campaign_id }}__hopper_level" value="{{ c.hopper_level if c.hopper_level is not none else '' }}"
+                     placeholder="unchanged" min="{{ g_.min_hopper_level }}" max="{{ g_.max_hopper_level }}" class="w-num" {{ dis }}></td>
+          <td><select name="c__{{ c.campaign_id }}__list_order" {{ dis }}>
+              {% if c.lead_order not in list_orders %}<option value="{{ c.lead_order }}" selected>{{ c.lead_order or '—' }}</option>{% endif %}
+              {% for o in list_orders %}<option value="{{ o }}" {{ 'selected' if c.lead_order == o }}>{{ o }}</option>{% endfor %}</select></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    <p class="muted small">Hopper level is blank when the backend can't read it (the Non-Agent API's campaigns_list doesn't return it); leave blank to keep it unchanged.</p>
+  </section>
+  <section class="card">
+    <h2>Lists</h2>
+    <div class="table-wrap"><table class="form-table">
+      <thead><tr><th>List</th><th>Campaign</th><th>Active</th><th class="num">Leads</th><th class="num">Dialable</th></tr></thead>
+      <tbody>
+      {% for l in snap.lists %}
+        {% set locked = l.list_id in g_.protected_lists or l.campaign_id in g_.protected_campaigns %}
+        <tr><td><b>{{ l.list_id }}</b>{% if locked %} <span class="badge lock">locked</span>{% endif %}<div class="muted small">{{ l.list_name }}</div></td>
+          <td>{{ l.campaign_id }}</td>
+          <td><select name="l__{{ l.list_id }}__active" {{ 'disabled' if (locked or not is_admin) }}>
+              {% for v in ['Y','N'] %}<option value="{{ v }}" {{ 'selected' if l.active == v }}>{{ v }}</option>{% endfor %}</select></td>
+          <td class="num">{{ l.all_leads_count|val }}</td><td class="num">{{ l.dialable_count|val }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </section>
+  {% if is_admin %}<div class="actions"><button class="btn btn-primary">Preview changes</button> <a class="btn btn-ghost" href="{{ url_for('settings_page') }}">Reset form</a></div>{% endif %}
+</form>
+{% endblock %}

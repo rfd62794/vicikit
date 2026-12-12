@@ -1,0 +1,121 @@
+name: nonprofit_fundraising
+title: Nonprofit fundraising (donor acquisition, renewal and monthly giving)
+vertical: nonprofit
+summary: >-
+  Call-center fundraising for a charity or its professional fundraiser: lapsed-donor reactivation, annual
+  renewal, upgrade to monthly (sustainer) giving, event and disaster-appeal calls, and inbound donor
+  service. Conversion is a pledge or a card or ACH gift taken on the call. Telemarketing rules for charities
+  differ from commercial sales; donor stewardship and complaint handling matter as much as yield.
+direction: {outbound: 0.75, inbound: 0.25}
+lab: {slot: 13, campaign_id: INPRO}
+campaign:
+  campaign_name: IND Nonprofit fundraising
+  dial_method: RATIO
+  auto_dial_level: 1.6
+  max_drop_pct: 2.0
+  target_wait_sec: 12
+  hopper_level: 100
+  lead_order: DOWN RANK
+  dial_timeout: 24
+  local_call_time: 9am-9pm
+  amd: true
+  recording: ALLCALLS
+  dial_statuses: [NEW, NA, B, A, AA, DROP, CALLBK, PLEDGE, MAYBE]
+statuses:
+  - {status: GIFT, name: Gift taken on call, stage: conversion, human_answered: true, sale: true, customer_contact: true, completed: true}
+  - {status: PLEDGE, name: Pledge - to be fulfilled, stage: conversion, human_answered: true, sale: true, customer_contact: true, scheduled_callback: true}
+  - {status: MONTHL, name: Monthly sustainer signup, stage: conversion, human_answered: true, sale: true, customer_contact: true, completed: true}
+  - {status: MAYBE, name: Considering - follow up, stage: qualify, human_answered: true, customer_contact: true, scheduled_callback: true}
+  - {status: MAILIT, name: Will give by mail or web, stage: qualify, human_answered: true, customer_contact: true, completed: true}
+  - {status: NOGIFT, name: Declined this time, stage: contact, human_answered: true, customer_contact: true, not_interested: true, completed: true}
+  - {status: HARDSH, name: Hardship - no ask, stage: contact, human_answered: true, customer_contact: true, unworkable: true, completed: true}
+  - {status: DECEAS, name: Donor deceased, stage: none, human_answered: true, unworkable: true, completed: true}
+  - {status: NOCALL, name: Do not call - donor request, stage: dnc, dnc: true, human_answered: true, customer_contact: true, unworkable: true, completed: true}
+  - {status: NOANS, name: No answer - left voicemail, stage: none, answering_machine: true}
+  - {status: WN, name: Wrong number, stage: bad_data, human_answered: true, unworkable: true, completed: true}
+funnel:
+  objective: value
+  contact: [GIFT, PLEDGE, MONTHL, MAYBE, MAILIT, NOGIFT, HARDSH, NOCALL, NI, CALLBK]
+  qualify: [MAYBE, MAILIT, PLEDGE, GIFT, MONTHL]
+  conversion: [GIFT, PLEDGE, MONTHL]
+cadence:
+  speed_to_lead_sec: 900
+  max_attempts: 6
+  max_attempts_per_day: 1
+  retry_minutes: {NA: 1440, B: 120, A: 1440, AA: 1440, DROP: 120, MAYBE: 4320}
+  schedule: "renewal: 3 attempts over 10 days, evenings 5-8:30 pm and Saturday mornings; lapsed donors: 4 attempts over 3 weeks; pledge-fulfilment reminder at +7 days; disaster appeals within 72 h"
+  recycle: {after_days: 90, to_tier: lapsed, resets: 1}
+  callbacks: "donor-chosen callback times honored; follow-up to 'will give by mail' at +14 days with the response device ID"
+  lead_scoring: "recency / frequency / monetary, last gift size, lifetime giving, sustainer status, event attendance, tenure"
+lists:
+  - {tier: major, list_type: MID_LEVEL, name: Mid-level donors ($250+ lifetime), source: donor_database, share: 0.1, rank: [75, 99], age_days: [0, 365], consent_rate: 0.96, consent_type: donor_relationship, cost_usd: [0, 0], mobile_rate: 0.72, dnc_rate: 0.01,
+     sim: {human: 0.5, machine: 0.25, busy: 0.03, disconnected: 0.03, conversion: 0.22, dnc: 0.01, callback_interest: 0.12}}
+  - {tier: active, list_type: ACTIVE_DONOR, name: Active donors (gave in last 12 mo), source: donor_database, share: 0.3, rank: [50, 90], age_days: [0, 365], consent_rate: 0.93, consent_type: donor_relationship, cost_usd: [0, 0], mobile_rate: 0.7, dnc_rate: 0.015,
+     sim: {human: 0.42, machine: 0.28, busy: 0.04, disconnected: 0.04, conversion: 0.15, dnc: 0.015, callback_interest: 0.1}}
+  - {tier: lapsed, list_type: LAPSED, name: Lapsed donors 13-36 mo, source: donor_database, share: 0.35, rank: [20, 60], age_days: [366, 1100], consent_rate: 0.85, consent_type: donor_relationship, cost_usd: [0, 0.2], mobile_rate: 0.68, dnc_rate: 0.03,
+     sim: {human: 0.3, machine: 0.3, busy: 0.05, disconnected: 0.1, conversion: 0.06, dnc: 0.03, callback_interest: 0.07}}
+  - {tier: acq, list_type: ACQ_RENT, name: Rented acquisition list, source: list_rental, share: 0.25, rank: [1, 30], age_days: [0, 1500], consent_rate: 0.3, consent_type: donor_relationship, cost_usd: [0.05, 0.25], mobile_rate: 0.6, dnc_rate: 0.06,
+     sim: {human: 0.2, machine: 0.3, busy: 0.05, disconnected: 0.12, conversion: 0.012, dnc: 0.07, callback_interest: 0.03}}
+compliance:
+  ruleset: charitable
+  consent: [donor_relationship, pewc, inbound_initiated]
+  calling_hours: {start: "09:00", end: "20:00"}
+  state_overrides: {FL: {end: "20:00", max_calls_24h: 3}, OK: {end: "20:00", max_calls_24h: 3}}
+  dnc: [internal, national, state]
+  recording_disclosure: true
+  licensing: "Professional fundraisers and some charities must register in each state before soliciting (annual charitable-solicitation and professional-solicitor registration, bonds). The dialer must suppress unregistered states."
+  notes:
+    - "TSR 16 CFR 310.4(e) applies to for-profit fundraisers calling on behalf of a charity: promptly disclose the charity's identity and that the purpose is a charitable contribution; do not misrepresent how funds are used; honor the charity's internal do-not-call list."
+    - "Tax-exempt nonprofits calling on their own behalf are outside the national DNC Registry, but state laws, state registration and the internal do-not-call list still apply; autodialed calls to cell phones still need prior express consent."
+    - "On request, disclose the percentage of the gift that goes to the charity (many states require disclosure up front for professional solicitors)."
+    - "Card and ACH capture must be PCI-scoped (pause-and-resume recording or DTMF capture); never accept payment on a recording."
+    - "Do not state that a gift is tax-deductible unless it is; give no tax advice; do not solicit hardship donors or those who asked not to be called (FCC 26-67 revocation rules, effective Nov 25 2026)."
+ivr:
+  template: inbound_service
+  greeting: "Thank you for calling and for supporting our mission. This call may be recorded."
+  menu: [{digit: "1", label: Make or change a gift, queue: NPO_GIVE}, {digit: "2", label: Monthly giving, queue: NPO_MONTHLY}, {digit: "3", label: Donor services and receipts, queue: NPO_SERVICE}]
+  queues:
+    - {name: NPO_GIVE, skills: [donor_relations], sla: {answer_pct: 80, within_sec: 30}, overflow: callback}
+    - {name: NPO_MONTHLY, skills: [sustainer], sla: {answer_pct: 80, within_sec: 45}, overflow: callback}
+    - {name: NPO_SERVICE, skills: [donor_services], sla: {answer_pct: 75, within_sec: 60}, overflow: voicemail}
+qa_scorecard:
+  - {item: "Caller identity, charity name and charitable purpose in first 20 seconds", weight: 15, critical: true}
+  - {item: "Donor history acknowledged and thanked sincerely", weight: 15}
+  - {item: "Accurate impact statements and no false urgency or tax claims", weight: 20, critical: true}
+  - {item: "Ask made, one rebuttal, no pressure after a decline", weight: 15}
+  - {item: "Percentage-to-charity disclosed when asked", weight: 10, critical: true}
+  - {item: "Payment captured securely and gift amount read back", weight: 15}
+  - {item: "Tone: warm, respectful, donor request honored", weight: 10}
+crm_pipeline: [Donor record, Contacted, Pledged, Gift received, Receipt sent, Thanked, Upgrade ask, Sustainer, Lapsed, Reactivated]
+kpis:
+  contact_rate: [0.15, 0.3]
+  contribution_rate_per_contact: [0.08, 0.2]
+  average_gift_usd: [35, 120]
+  pledge_fulfilment_rate: [0.7, 0.9]
+  sustainer_retention_12mo: [0.8, 0.9]
+lead_sources:
+  - {type: donor database - active, cost: "$0", quality: high}
+  - {type: donor database - lapsed, cost: "$0-$0.20", quality: mid}
+  - {type: rented acquisition lists, cost: "$0.05-$0.25 per name", quality: low}
+generator:
+  fields:
+    last_gift_usd: {type: lognormal, median: 55, sigma: 0.75, min: 5, max: 5000, round: 5}
+    gifts_count: {type: int, min: 1, max: 24}
+    lifetime_giving_usd: {type: expr, expr: "round(last_gift_usd * (1.5 + gifts_count * 0.6))"}
+    lapsed_months: {type: int, min: 0, max: 36}
+    sustainer: {type: bool, p: 0.12, p_by_tier: {major: 0.25, lapsed: 0.01, acq: 0.0}}
+    cause: {type: choice, values: [hunger, health_research, animals, disaster_relief, veterans, children_education, environment], weights: [18, 22, 14, 14, 10, 14, 8]}
+    channel_origin: {type: choice, values: [direct_mail, online, event, peer_to_peer, phone, memorial], weights: [32, 28, 12, 10, 8, 10]}
+    donor_age: {type: int, min: 28, max: 90}
+    event_attendee: {type: bool, p: 0.09}
+    suggested_ask_usd: {type: expr, expr: "round(max(10, last_gift_usd * 1.25) / 5) * 5"}
+components:
+  dialer_modes: [RATIO, preview for mid-level donors, MANUAL (stewardship and pledge fulfilment)]
+  inbound: donor-services and gift-processing IVR, sustainer management, receipt requests
+  compliance: state solicitation-registration gate, internal DNC with donor-request reason codes, PCI pause-and-resume, no-ask rules for hardship and deceased
+  speech_qa: score 100% for disclosure, impact claims and pressure; sample for tone
+  crm: donor pipeline (RFM score, gift history, pledge tracking, sustainer billing status)
+  balancer_objective: value
+sources:
+  - https://www.ecfr.gov/current/title-16/chapter-I/subchapter-C/part-310
+  - https://www.nasconet.org/resources/

@@ -1,0 +1,122 @@
+name: utilities_telecom
+title: Utilities and telecom (energy retail, broadband, wireless)
+vertical: utilities_telecom
+summary: >-
+  Customer acquisition, retention and service for energy retailers, internet and wireless providers.
+  Inbound service and sales is the largest piece (moves, billing, outages, new service), with outbound
+  win-back, renewal and upgrade campaigns to the existing base. Switching a customer's provider needs
+  verified authorization, so third-party verification and the CPNI rules shape the call flow.
+direction: {outbound: 0.35, inbound: 0.65}
+lab: {slot: 11, campaign_id: IUTIL}
+campaign:
+  campaign_name: IND Utilities and telecom
+  dial_method: RATIO
+  auto_dial_level: 1.6
+  max_drop_pct: 2.0
+  target_wait_sec: 12
+  hopper_level: 120
+  lead_order: DOWN COUNT
+  dial_timeout: 24
+  local_call_time: 9am-9pm
+  amd: true
+  recording: ALLCALLS
+  dial_statuses: [NEW, NA, B, A, AA, DROP, CALLBK, TPVPEN]
+statuses:
+  - {status: SALE, name: Sale - TPV complete, stage: conversion, human_answered: true, sale: true, customer_contact: true, completed: true}
+  - {status: TPVPEN, name: Sale - TPV pending, stage: conversion, human_answered: true, customer_contact: true, scheduled_callback: true}
+  - {status: RETAIN, name: Retained at current plan, stage: conversion, human_answered: true, sale: true, customer_contact: true, completed: true}
+  - {status: UPGR, name: Upgrade accepted, stage: conversion, human_answered: true, sale: true, customer_contact: true, completed: true}
+  - {status: DECIDR, name: Not the account holder, stage: qualify, human_answered: true, customer_contact: true, scheduled_callback: true}
+  - {status: NOSVC, name: No service at address, stage: none, human_answered: true, customer_contact: true, unworkable: true, completed: true}
+  - {status: COMPET, name: Contract with competitor, stage: contact, human_answered: true, customer_contact: true, not_interested: true, completed: true}
+  - {status: HAPPY, name: Satisfied - no change, stage: contact, human_answered: true, customer_contact: true, not_interested: true, completed: true}
+  - {status: NOANS, name: No answer - left voicemail, stage: none, answering_machine: true}
+  - {status: WN, name: Wrong number, stage: bad_data, human_answered: true, unworkable: true, completed: true}
+funnel:
+  objective: sale
+  contact: [SALE, TPVPEN, RETAIN, UPGR, DECIDR, NOSVC, COMPET, HAPPY, NI, CALLBK]
+  qualify: [DECIDR, TPVPEN, SALE, RETAIN, UPGR]
+  conversion: [SALE, RETAIN, UPGR]
+cadence:
+  speed_to_lead_sec: 120
+  max_attempts: 8
+  max_attempts_per_day: 2
+  retry_minutes: {NA: 240, B: 30, A: 480, AA: 480, DROP: 30, TPVPEN: 60}
+  schedule: "win-back and renewal: 60 / 30 / 7 days before contract end; move leads: day 0 and +1 day; upgrade offers 3 touches over 10 days; outage apology callbacks within 24 h"
+  recycle: {after_days: 45, to_tier: base, resets: 1}
+  callbacks: "decision-maker callbacks booked for evenings; TPV pending retried hourly until completed or customer declines"
+  lead_scoring: "contract end date, churn-risk score, ARPU, usage trend, move-in date, service-address eligibility"
+lists:
+  - {tier: movers, list_type: MOVERS, name: Move and new-service leads, source: own_web, share: 0.2, rank: [55, 95], age_days: [0, 3], consent_rate: 0.96, consent_type: pewc, cost_usd: [0, 20], mobile_rate: 0.9, consent_host: service,
+     sim: {human: 0.45, machine: 0.25, busy: 0.04, disconnected: 0.03, conversion: 0.15, dnc: 0.015, callback_interest: 0.14}}
+  - {tier: renewals, list_type: RENEWAL, name: Contract renewals and expiring terms, source: own_customers, share: 0.3, rank: [45, 90], age_days: [0, 60], consent_rate: 0.88, consent_type: ebr, cost_usd: [0, 0], mobile_rate: 0.82, dnc_rate: 0.02,
+     sim: {human: 0.4, machine: 0.28, busy: 0.04, disconnected: 0.03, conversion: 0.17, dnc: 0.02, callback_interest: 0.1}}
+  - {tier: winback, list_type: WINBACK, name: Win-back (churned within 12 mo), source: own_customers, share: 0.25, rank: [20, 65], age_days: [30, 365], consent_rate: 0.8, consent_type: ebr, cost_usd: [0, 0], mobile_rate: 0.82, dnc_rate: 0.04,
+     sim: {human: 0.3, machine: 0.3, busy: 0.05, disconnected: 0.1, conversion: 0.06, dnc: 0.04, callback_interest: 0.07}}
+  - {tier: base, list_type: BASE_UPSELL, name: Base upgrade and cross-sell, source: own_customers, share: 0.25, rank: [10, 55], age_days: [0, 365], consent_rate: 0.85, consent_type: ebr, cost_usd: [0, 0], mobile_rate: 0.85, dnc_rate: 0.03,
+     sim: {human: 0.3, machine: 0.3, busy: 0.05, disconnected: 0.05, conversion: 0.05, dnc: 0.03, callback_interest: 0.06}}
+compliance:
+  ruleset: existing_customer
+  consent: [pewc, ebr, inbound_initiated]
+  calling_hours: {start: "09:00", end: "20:00"}
+  state_overrides: {FL: {end: "20:00", max_calls_24h: 3}, OK: {end: "20:00", max_calls_24h: 3}}
+  dnc: [national, state, internal]
+  recording_disclosure: true
+  licensing: "Retail energy providers are licensed by each state public utility commission; telecom carriers hold FCC and state authorizations. Sell only in licensed service territories."
+  notes:
+    - "Switching a customer's carrier requires verified authorization (FCC slamming rules, 47 CFR 64.1120); retail energy enrollments need third-party verification in most states. Do not enroll without it."
+    - "CPNI (47 CFR 64.2001 ff.): authenticate callers before sharing account data and use CPNI for marketing only under the carrier's approval and opt-out process."
+    - "Existing-customer marketing relies on the established business relationship (EBR); EBR does not cover autodialed calls to cell phones without consent, and does not extend after an opt-out."
+    - "Cramming and bill shock: state price, term, early-termination fee and variable-rate terms before the customer agrees."
+    - Honor opt-outs across all telemarketing (FCC 26-67 revocation rules, effective Nov 25 2026). Acquisition calls to non-customers need the tcpa_telemarketing pack instead.
+ivr:
+  template: inbound_service
+  greeting: "Thanks for calling. This call may be recorded. For an outage, say outage."
+  menu: [{digit: "1", label: New service or move, queue: UTIL_SALES}, {digit: "2", label: Billing and payments, queue: UTIL_BILL}, {digit: "3", label: Outage and repair, queue: UTIL_TECH}, {digit: "4", label: Cancel or retention, queue: UTIL_RETAIN}]
+  queues:
+    - {name: UTIL_SALES, skills: [sales, tpv_transfer], sla: {answer_pct: 80, within_sec: 30}, overflow: callback}
+    - {name: UTIL_BILL, skills: [billing], sla: {answer_pct: 80, within_sec: 45}, overflow: callback}
+    - {name: UTIL_TECH, skills: [tier1_tech], sla: {answer_pct: 80, within_sec: 60}, overflow: voicemail}
+    - {name: UTIL_RETAIN, skills: [retention], sla: {answer_pct: 85, within_sec: 30}, overflow: callback}
+qa_scorecard:
+  - {item: "Caller authenticated before account or CPNI discussion", weight: 15, critical: true}
+  - {item: "Price, term, fees and early-termination terms disclosed", weight: 20, critical: true}
+  - {item: "Third-party verification completed or offered before enrollment", weight: 20, critical: true}
+  - {item: "Needs discovered and a fitting plan offered", weight: 15}
+  - {item: "No misleading savings or switching claims", weight: 15, critical: true}
+  - {item: "Retention save offered before cancellation processed", weight: 5}
+  - {item: "Courtesy and resolution on first call", weight: 10}
+crm_pipeline: [Lead, Contacted, Quoted, Enrolled, TPV verified, Provisioned, Active, Renewal due, Churn risk, Win-back]
+kpis:
+  contact_rate: [0.2, 0.45]
+  sale_rate_per_contact: [0.06, 0.18]
+  tpv_pass_rate: [0.85, 0.97]
+  save_rate_retention: [0.25, 0.5]
+  first_call_resolution: [0.65, 0.85]
+lead_sources:
+  - {type: own move-in and web requests, cost: "$0-$20", quality: high}
+  - {type: renewal and expiring-term base, cost: "$0", quality: high}
+  - {type: win-back list, cost: "$0", quality: mid}
+  - {type: base upsell list, cost: "$0", quality: low-mid}
+generator:
+  fields:
+    service_type: {type: choice, values: [electric, natural_gas, home_internet, mobile_plan, bundle_internet_tv, solar_community], weights: [22, 12, 30, 22, 10, 4]}
+    customer_tenure_months: {type: int, min: 0, max: 144}
+    monthly_bill_usd: {type: lognormal, median: 105, sigma: 0.5, min: 25, max: 650, round: 1}
+    contract_end_in_days: {type: int, min: -30, max: 300}
+    churn_risk: {type: choice, values: [low, medium, high], weights: [50, 30, 20]}
+    autopay: {type: bool, p: 0.62}
+    paperless: {type: bool, p: 0.7}
+    support_tickets_90d: {type: choice, values: [0, 1, 2, 3, 5], weights: [58, 20, 12, 6, 4]}
+    competitor_offer_known: {type: bool, p: 0.22}
+    moving_soon: {type: bool, p: 0.08, p_by_tier: {movers: 0.9}}
+components:
+  dialer_modes: [RATIO for renewals and win-back, MANUAL / click-to-call for movers, inbound sales and service queues]
+  inbound: skills IVR (sales, billing, outage, retention), outage message and call deflection, retention-save queue
+  compliance: TPV transfer gate before enrollment, CPNI authentication prompt, EBR window tracker, state PUC licensed-territory check
+  speech_qa: authentication and price-disclosure scoring (critical), save-offer coverage
+  crm: account view with contract end date and churn risk, retention offer ledger
+  balancer_objective: sale
+sources:
+  - https://www.ecfr.gov/current/title-47/chapter-I/subchapter-B/part-64/subpart-K/section-64.1120
+  - https://www.ecfr.gov/current/title-47/chapter-I/subchapter-B/part-64/subpart-U

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "speechqa/_macros.html" import style %}
+{% block title %}Compliance · Speech QA{% endblock %}
+{% block body %}
+{{ style() }}
+<div class="page-head"><h1>Compliance phrase detection</h1>
+<div class="muted small">Required disclosures (recording notice, debt-collection notice), prohibited/pressure language, do-not-call handling and a watchlist of risk phrases. Critical hits are also published on the event bus as <code>qa.flag</code> for the compliance module and CRM.</div></div>
+<div class="sq-kpis sq-kpis4">
+<div class="sq-kpi"><span>Critical</span><b class="sq-cb">{{ ov.flags.critical }}</b></div><div class="sq-kpi"><span>Major (watchlist)</span><b>{{ ov.flags.major }}</b></div>
+{% for k in ['missing_disclosure','dnc_not_honored'] %}<div class="sq-kpi"><span>{{ crit_label[k] }}</span><b>{{ ov.flags.by_kind.get(k, 0) }}</b></div>{% endfor %}</div>
+<form method="get" class="sq-filter"><label>Severity<select name="severity">{% for k in ['','critical','major'] %}<option value="{{ k }}" {{ 'selected' if k == (sev or '') }}>{{ k or 'All' }}</option>{% endfor %}</select></label>
+<label>Kind<select name="kind"><option value="">All</option>{% for k,v in crit_label.items() %}<option value="{{ k }}" {{ 'selected' if k == kind }}>{{ v }}</option>{% endfor %}</select></label><button class="btn btn-ghost btn-sm">Filter</button></form>
+<section class="card"><table class="compact"><thead><tr><th>When</th><th>Call</th><th>Agent</th><th>Severity</th><th>Finding</th><th>At</th><th>Phrase / context</th></tr></thead><tbody>
+{% for f in flags %}<tr><td class="nowrap">{{ f.started_at[:16].replace('T',' ') }}</td><td><a href="{{ url_for('speechqa.call', call_id=f.call_id) }}">{{ f.call_id.split(':',1)[1] }}</a></td><td>{{ f.agent }}</td><td><span class="sq-tag {{ f.severity }}">{{ f.severity }}</span></td><td>{{ crit_label.get(f.kind, f.kind) }}{% if f.kind=='watch' %} <span class="muted small">({{ f.criterion[6:].replace('_',' ') }})</span>{% endif %}</td><td>{{ f.t|qa_ts }}</td><td class="small">{% if f.phrase %}<b>“{{ f.phrase }}”</b> — {% endif %}{{ f.text[:110] }}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">No flags.</td></tr>{% endfor %}</tbody></table></section>
+<section class="card subtle"><h2>What is being listened for</h2>
+<table class="compact"><tbody>{% for c in form.criteria if c.kind in ('phrase','phrase_all','prohibited','dnc') %}<tr><td><b>{{ c.label }}</b>{% if c.critical %} <span class="sq-tag critical">critical</span>{% endif %}{% if c.auto_fail %} <span class="sq-tag major">auto-fail</span>{% endif %}</td><td class="small">{{ (c.phrases or c.request_cues)|join(' · ') }}</td></tr>{% endfor %}
+{% for w in watch %}<tr><td><b>{{ w.label }}</b> <span class="sq-tag {{ w.severity }}">{{ w.severity }}</span> <span class="muted small">{{ w.side }}</span></td><td class="small">{{ w.phrases|join(' · ') }}</td></tr>{% endfor %}</tbody></table>
+<div class="muted small">Matching is fuzzy so a small speech model's slips ("recorded for quality" → "recorded for quality and training") still count. Edit the phrase lists in the scorecard YAML.</div></section>
+{% endblock %}

@@ -1,0 +1,26 @@
+{% extends "crm/_base.html" %}
+{% from "crm/_macros.html" import badge, stagebar, csrf with context %}
+{% block title %}Screen-pop{% endblock %}
+{% block crm %}
+<div class="page-head row-between"><div><h1>Agent screen-pop</h1><div class="muted">What an agent sees the moment a call connects. The dialer / inbound modules trigger it from <code>call.answered</code>; agent desktops poll <code>/m/crm/api/screenpop/pending</code> or call <code>/m/crm/api/screenpop?phone=…</code>.</div></div>
+<form method="get" class="rowform"><label>Caller phone<input name="phone" value="{{ phone }}" placeholder="3125550123"></label><label>Agent<input name="agent" value="{{ agent }}" size="10"></label><button class="btn btn-primary">Simulate pop</button></form></div>
+{% if demo and not sp %}<div class="card subtle">Try a caller: {% for d in demo %}<a class="pill-s" href="{{ url_for('crm.screenpop', phone=d.phone, agent=agent) }}">{{ d.phone }} · {{ d.first_name }} {{ d.last_name }} ({{ d.industry }})</a>{% endfor %}</div>{% endif %}
+{% if sp %}{% if not sp.matched %}
+<div class="pop"><h2>Unknown caller {{ sp.phone }}</h2><div class="sub">No CRM record for this number.</div><p>{{ sp.message }}</p></div>
+{% elif not sp.lead %}<div class="pop"><h2>{{ sp.contact.name }}</h2><div class="sub">{{ sp.message }}</div></div>
+{% else %}{% set L = sp.lead %}{% set C = sp.contact %}
+<div class="pop"><div class="row-between"><div><h2>{{ C.name }} {{ badge(L.status) }}</h2><div class="sub">{{ sp.phone or C.phones[0].phone }} · {{ C.city or '' }}{{ ', ' if C.city }}{{ C.state or '' }} · {{ C.tz or '' }} · lead #{{ L.id }} ({{ L.industry }}, {{ L.campaign or 'no campaign' }})</div></div>
+  <a class="btn btn-ghost btn-sm" href="{{ url_for('crm.lead', lead_id=L.id) }}">Open full record →</a></div>
+  {% for f in sp.compliance.flags %}<div class="flag {{ f.level }}">{{ f.text }}</div>{% endfor %}
+  {{ stagebar(sp.pipeline.stages, sp.pipeline.current, sp.pipeline.won_index, L.status in ('lost','bad','dnc')) }}
+  <div class="grid3 mt12">
+    <div><h2>Lead</h2><dl class="kv"><dt>Stage</dt><dd>{{ L.stage }}</dd><dt>Last outcome</dt><dd>{{ L.disposition or '—' }}</dd><dt>Source / tier</dt><dd>{{ L.source or '—' }} / {{ L.tier or '—' }}</dd><dt>Attempts</dt><dd>{{ L.attempts }} · contacts {{ L.contacts_made }}</dd><dt>Consent</dt><dd>{{ L.consent_type or 'none' }}</dd><dt>Ruleset</dt><dd>{{ sp.compliance.ruleset or '—' }}</dd></dl>
+      {% if sp.script_hints %}<div class="flag info">{{ sp.script_hints[0] }}</div>{% endif %}
+      {% if L.fields %}<details><summary class="small muted">Industry data</summary><dl class="kv mt6">{% for k, v in L.fields.items() %}{% if v not in (none, '') and loop.index < 14 %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endif %}{% endfor %}</dl></details>{% endif %}</div>
+    <div><h2>Recent history</h2><ul class="tl">{% for a in sp.history.timeline[:6] %}<li class="tl-narrow"><span class="w">{{ a.when }}</span><span>{{ a.summary }}</span></li>{% else %}<li class="muted">First contact.</li>{% endfor %}</ul>
+      {% if sp.callbacks %}<div class="flag warn">Callback pending: {{ fmt(sp.callbacks[0].due_at) }} ({{ sp.callbacks[0].kind }})</div>{% endif %}</div>
+    <div><h2>Dispositions</h2>{% for d in sp.dispositions[:14] %}<span class="pill-s" title="{{ d.name }}">{{ d.code }} · {{ d.name[:22] }}</span>{% endfor %}
+      {% if sp.other_leads %}<h2 class="mt12">Other leads</h2>{% for o in sp.other_leads %}<a class="pill-s" href="{{ url_for('crm.lead', lead_id=o.id) }}">#{{ o.id }} {{ o.industry }} {{ o.status }}</a>{% endfor %}{% endif %}</div>
+  </div></div>
+{% endif %}{% endif %}
+{% endblock %}

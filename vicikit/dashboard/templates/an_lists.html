@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "_range.html" import range_form, pct, bars %}
+{% block title %}List performance{% endblock %}
+{% block body %}
+<div class="page-head"><h1>List performance</h1>
+  <div class="muted small">From the analytics store (hourly rollups). Contact = a human reached an agent; drop rate = drops ÷ answered; penetration = share of the list's leads called at least once.</div></div>
+{{ range_form(rng, since, until, {'slice': slice_by}) }}
+<div class="kpis">
+  {% for c in camps %}<div class="kpi"><div class="kpi-l">{{ c.campaign_id }}</div>
+    <div class="kpi-n">{{ pct(c.contact_rate, 1) }}<span>% contact</span></div>
+    <div class="muted small">{{ '{:,}'.format(c.dials) }} dials · {{ c.sales }} sales · {{ pct(c.conv_per_dial) }} per 100 dials · drop {{ pct(c.drop_rate) }}%</div></div>{% endfor %}
+</div>
+<section class="card"><div class="head-row"><h2>Lists</h2><a class="btn btn-ghost btn-sm" href="{{ url_for('analytics_export', kind='lists', **request.args) }}">Export CSV</a></div>
+<div class="table-wrap"><table>
+  <thead><tr><th>Campaign</th><th>List</th><th class="num">Dials</th><th class="num">Contacts</th><th class="num">Contact %</th><th class="num">AM %</th><th class="num">Drop %</th><th class="num">Sales</th><th class="num">Sales/100 dials</th><th class="num">Conv % (contacts)</th><th class="num">Dials/hr</th><th class="num">Dialable left</th><th class="num">Penetration</th></tr></thead>
+  <tbody>
+  {% for r in lists %}
+    <tr><td>{{ r.campaign_id }}</td><td><b>{{ r.list_id }}</b><div class="muted small">{{ r.list_name }}</div></td>
+      <td class="num">{{ '{:,}'.format(r.dials) }}</td><td class="num">{{ '{:,}'.format(r.contacts) }}</td><td class="num">{{ pct(r.contact_rate) }}</td>
+      <td class="num">{{ pct(r.am_rate, 1) }}</td><td class="num {{ 'bad' if r.drop_rate and r.drop_rate >= settings.guardrails.max_drop_pct }}">{{ pct(r.drop_rate) }}</td>
+      <td class="num">{{ r.sales }}</td><td class="num">{{ pct(r.conv_per_dial, 3) }}</td><td class="num">{{ pct(r.conv_per_contact, 1) }}</td>
+      <td class="num">{{ pct(r.dials_per_hour, 0) }}</td><td class="num">{{ '{:,}'.format(r.remaining_dialable) if r.remaining_dialable is not none else '—' }}</td><td class="num">{{ pct(r.penetration, 0) }}{{ '%' if r.penetration is not none }}</td></tr>
+  {% else %}<tr><td colspan="13" class="muted">No history in this period. Run <code>vici analytics collect</code> or <code>backfill</code>.</td></tr>{% endfor %}
+  </tbody></table></div></section>
+<section class="card"><div class="head-row"><h2>By {{ slice_labels[slice_by]|lower }}</h2>
+  <div class="tabs">{% for k, v in slice_labels.items() %}<a class="{{ 'on' if k == slice_by }}" href="?{{ {'slice': k, 'days': rng.days, 'since': rng.since or '', 'until': rng.until or ''}|urlencode }}">{{ v }}</a>{% endfor %}</div></div>
+  <div class="grid2"><div><div class="muted small">Contact rate %</div>{{ bars(chart) }}</div><div><div class="muted small">Sales per 100 dials</div>{{ bars(chart2, '%.3f') }}</div></div>
+  <div class="table-wrap"><table class="compact">
+    <thead><tr><th>{{ slice_labels[slice_by] }}</th><th class="num">Dials</th><th class="num">Avg dials/day</th><th class="num">Contact %</th><th class="num">AM %</th><th class="num">Drop %</th><th class="num">Sales</th><th class="num">Avg sales/day</th><th class="num">Sales/100 dials</th></tr></thead>
+    <tbody>{% for r in slice_rows %}<tr><td>{{ r.label }}</td><td class="num">{{ '{:,}'.format(r.dials) }}</td><td class="num">{{ r.avg_dials_per_day }}</td><td class="num">{{ pct(r.contact_rate) }}</td><td class="num">{{ pct(r.am_rate, 1) }}</td><td class="num">{{ pct(r.drop_rate) }}</td><td class="num">{{ r.sales }}</td><td class="num">{{ r.avg_sales_per_day }}</td><td class="num">{{ pct(r.conv_per_dial, 3) }}</td></tr>{% endfor %}</tbody>
+  </table></div></section>
+{% endblock %}

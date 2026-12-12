@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Audit log{% endblock %}
+{% block body %}
+<div class="page-head"><h1>Audit log</h1><div class="muted small">Every login, change, refused change, export and job action - from the web console, CLI, jobs and MCP clients - with the VICIdial login that performed it. Newest first. Stored as JSON lines.</div></div>
+<section class="card"><div class="table-wrap"><table>
+  <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Target</th><th>Before</th><th>After</th><th>Result</th><th>VICIdial login</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr><td class="nowrap">{{ r.ts|ts }}</td><td>{% if r.actor_kind and r.actor_kind != 'web' %}<span class="badge lock">{{ r.actor_kind }}</span> {% endif %}{{ r.user }}{% if r.role %} <span class="muted small">{{ r.role }}</span>{% endif %}</td>
+      <td>{{ r.action }}{% if r.source %} <span class="muted small">{{ r.source }}</span>{% endif %}</td>
+      <td>{% if r.target %}{{ r.kind }} {{ r.target }} · {{ r.field }}{% elif r.problems %}<span class="small">{{ r.problems|join('; ') }}</span>{% endif %}</td>
+      <td class="before">{{ r.before|val if r.target else '' }}</td>
+      <td class="after">{% if r.target %}{{ r.after_actual|val }}{% if r.after_actual|string != r.after_requested|string %} <span class="muted small">(asked {{ r.after_requested|val }})</span>{% endif %}{% endif %}</td>
+      <td>{% if r.ok %}<span class="badge ok">ok</span>{% elif r.action == 'rejected' %}<span class="badge bad">refused</span>{% else %}<span class="badge bad">failed</span>{% endif %}
+        {% if r.error %}<span class="small">{{ r.error }}</span>{% endif %}</td>
+      <td class="small muted">{{ r.login or '' }}</td></tr>
+  {% else %}<tr><td colspan="8" class="muted">Nothing yet.</td></tr>{% endfor %}
+  </tbody></table></div></section>
+{% endblock %}

@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Strategy (beta){% endblock %}
+{% block body %}
+<div class="page-head">
+  <h1>Strategy <span class="beta big">beta</span></h1>
+  <div class="muted small">Pick a dial-speed preset per campaign and which lists should be active, preview the whole batch, then apply it in one go.</div>
+</div>
+{% if not is_admin %}<div class="flash flash-info">You are signed in as a <b>viewer</b>: you can explore presets but not apply them.</div>{% endif %}
+<section class="presets">
+  {% for key, p in presets.items() %}
+  <div class="preset card {{ 'over' if p.auto_dial_level|float > g_.max_dial_level|float }}">
+    <div class="preset-h">{{ p.label or key }}</div>
+    <div class="preset-n">{{ p.auto_dial_level|val }}<span> lines/agent</span></div>
+    <div class="muted small">{{ p.dial_method }} · {{ p.description }}</div>
+    {% if p.auto_dial_level|float > g_.max_dial_level|float %}<div class="warn small">Above the max dial level guardrail ({{ g_.max_dial_level }}): will be refused.</div>{% endif %}
+  </div>
+  {% endfor %}
+</section>
+<form method="post" action="{{ url_for('strategy_preview') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% set shown = [] %}
+  {% for c in snap.campaigns %}
+    {% set locked = c.campaign_id in g_.protected_campaigns %}
+    {% set dis = 'disabled' if (locked or not is_admin) else '' %}
+    <section class="card">
+      <div class="row-between">
+        <h2>{{ c.campaign_id }} <span class="muted small">{{ c.campaign_name }}</span>
+          {% if locked %}<span class="badge lock">locked</span>{% endif %}</h2>
+        <div class="muted small">now: {{ c.dial_method }} @ {{ c.dial_level|val }} · hopper {{ snap.hopper.get(c.campaign_id)|val }}</div>
+      </div>
+      <div class="strategy-row">
+        <label>Dial speed
+          <select name="preset__{{ c.campaign_id }}" {{ dis }}>
+            <option value="">Keep current</option>
+            {% for key, p in presets.items() %}<option value="{{ key }}">{{ p.label or key }} ({{ p.auto_dial_level|val }})</option>{% endfor %}
+            <option value="custom">Custom…</option>
+          </select></label>
+        <label>Custom method
+          <select name="method__{{ c.campaign_id }}" {{ dis }}>
+            {% for m in g_.allowed_dial_methods %}<option value="{{ m }}" {{ 'selected' if c.dial_method == m }}>{{ m }}</option>{% endfor %}
+          </select></label>
+        <label>Custom level <input type="number" name="level__{{ c.campaign_id }}" step="0.25" min="{{ g_.min_dial_level }}" max="{{ g_.max_dial_level }}" class="w-num" placeholder="e.g. 1.5" {{ dis }}></label>
+      </div>
+      <div class="lists">
+        {% for l in snap.lists_for(c.campaign_id) %}
+          {% set llock = locked or l.list_id in g_.protected_lists %}
+          {% if not llock %}{% set _ = shown.append(l.list_id) %}{% endif %}
+          <label class="list-toggle {{ 'dim' if llock }}">
+            <input type="checkbox" name="active__{{ l.list_id }}" value="Y" {{ 'checked' if l.active == 'Y' }} {{ 'disabled' if (llock or not is_admin) }}>
+            <b>{{ l.list_id }}</b> {{ l.list_name }} <span class="muted small">{{ l.dialable_count|val }} dialable / {{ l.all_leads_count|val }} leads</span>
+            {% if llock %}<span class="badge lock">locked</span>{% endif %}
+          </label>
+        {% else %}<div class="muted small">No configured lists for this campaign.</div>{% endfor %}
+      </div>
+    </section>
+  {% endfor %}
+  <input type="hidden" name="lists_shown" value="{{ shown|join(',') }}">
+  {% if is_admin %}
+  <label class="note">Note for the audit log (optional) <input name="note" maxlength="200" placeholder="e.g. evening push, new list 1003"></label>
+  <div class="actions"><button class="btn btn-primary">Preview batch</button></div>
+  {% endif %}
+</form>
+{% endblock %}

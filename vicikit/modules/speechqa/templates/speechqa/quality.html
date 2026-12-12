@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "speechqa/_macros.html" import style, pct %}
+{% block title %}Model accuracy · Speech QA{% endblock %}
+{% block body %}
+{{ style() }}
+<div class="page-head"><h1>How accurate is the auto-scorer?</h1>
+<div class="muted small">Every synthetic call is rendered from a script whose correct QA outcome is known, so we can measure transcription, diarization and scoring against truth. Engine: <code>{{ engine }}</code>.</div></div>
+<div class="sq-kpis sq-kpis4">
+<div class="sq-kpi"><span>Verdict agreement</span><b>{{ pct(acc.overall_accuracy) }}</b><small>auto vs ground truth, all criteria</small></div>
+<div class="sq-kpi"><span>Word accuracy</span><b>{% if acc.wer is not none %}{{ '%.0f'|format((1-acc.wer)*100) }}%{% else %}—{% endif %}</b><small>1 − word error rate</small></div>
+<div class="sq-kpi"><span>Diarization</span><b>{{ pct(acc.diar_acc) }}</b><small>speech time on correct speaker</small></div>
+<div class="sq-kpi"><span>Mono-mix calls</span><b>{{ acc.mono_calls }}</b><small>diarized by voice clustering{% if acc.mono_diar_acc is not none %} · {{ '%.0f'|format(acc.mono_diar_acc*100) }}%{% endif %}</small></div></div>
+<div class="sq-2col"><section class="card"><h2>Agreement by criterion</h2>{{ acc_svg }}</section>
+<section class="card"><h2>Detection of real failures (recall)</h2><table class="compact"><thead><tr><th>Criterion</th><th class="num">Calls</th><th class="num">True failures</th><th class="num">Caught</th></tr></thead><tbody>
+{% for c in acc.criteria %}<tr><td>{{ c.label }}</td><td class="num">{{ c.n }}</td><td class="num">{{ c.truth_failures }}</td><td class="num">{{ pct(c.recall) }}</td></tr>{% endfor %}</tbody></table>
+<p class="muted small">Watchlist phrases (legal threat, recording objection, wrong party, vulnerable customer): caught {{ acc.watch.caught }} of {{ acc.watch.n }} planted, {{ acc.watch.false_alarms }} false alarm(s).</p></section></div>
+{% if cal %}<section class="card"><h2>Supervisor calibration — {{ cal.session_id }}</h2>
+<div class="muted small">Two fictional supervisors re-scored {{ cal.calls }} calls. Auto-scorer agreement: {% for s, v in cal.auto_agreement.items() %}{{ cal.supervisors[s] }} {{ pct(v) }}{{ ' · ' if not loop.last }}{% endfor %}. Supervisor vs supervisor: {{ pct(cal.supervisor_agreement) }}.</div>
+<table class="compact"><thead><tr><th>Criterion</th><th class="num">n</th><th class="num">Auto pass</th>{% for s, l in cal.supervisors.items() %}<th class="num">{{ l }}</th>{% endfor %}<th class="num">Sup. agreement</th><th class="num">Drift</th></tr></thead><tbody>
+{% for r in cal.criteria %}<tr><td>{{ labels.get(r.criterion, r.criterion) }}</td><td class="num">{{ r.n }}</td><td class="num">{{ pct(r.auto_pass_rate) }}</td>{% for s in cal.supervisors %}<td class="num">{{ pct(r[s ~ '_pass_rate']) }}</td>{% endfor %}<td class="num">{{ pct(r.supervisor_agreement) }}</td><td class="num">{{ pct(r.drift) }}</td></tr>{% endfor %}</tbody></table></section>{% endif %}
+{% endblock %}

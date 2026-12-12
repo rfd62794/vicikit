@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% from "speechqa/_macros.html" import style, score, mark %}
+{% block title %}Calls · Speech QA{% endblock %}
+{% block body %}
+{{ style() }}
+<div class="page-head"><h1>Scored calls</h1></div>
+<form method="get" class="sq-filter">
+  <label>Agent<select name="agent"><option value="">All</option>{% for a in agents %}<option {{ 'selected' if a == flt.agent }}>{{ a }}</option>{% endfor %}</select></label>
+  <label>List type<select name="list_type"><option value="">All</option>{% for t in list_types %}<option {{ 'selected' if t == flt.list_type }}>{{ t }}</option>{% endfor %}</select></label>
+  <label>Show<select name="show">{% for k,v in [('','All'),('failed','Failed / auto-fail'),('flagged','With critical flags')] %}<option value="{{ k }}" {{ 'selected' if k == mode }}>{{ v }}</option>{% endfor %}</select></label>
+  <label>Order<select name="order">{% for k,v in [('recent','Most recent'),('worst','Lowest score'),('best','Highest score')] %}<option value="{{ k }}" {{ 'selected' if k == order }}>{{ v }}</option>{% endfor %}</select></label>
+  <button class="btn btn-ghost btn-sm">Apply</button>
+</form>
+<section class="card"><div class="table-wrap"><table class="compact"><thead><tr><th>Call</th><th>When</th><th>Agent</th><th>List</th><th>Outcome</th><th class="num">Dur</th><th>Audio</th><th class="num">Score</th><th>Result</th><th class="num">Crit. flags</th></tr></thead><tbody>
+{% for c in rows %}<tr><td><a href="{{ url_for('speechqa.call', call_id=c.call_id) }}"><b>{{ c.call_id.split(':',1)[1] }}</b></a></td><td class="nowrap">{{ c.started_at[:16].replace('T',' ') }}</td><td>{{ c.agent }}</td><td>{{ c.list_type }}</td><td>{{ c.outcome or '' }}</td><td class="num">{{ '%.0f'|format(c.duration) }}s</td><td>{{ 'stereo' if c.stereo else 'mono' }}</td><td class="num">{{ score(c.score) }}</td><td>{% if c.auto_failed %}<span class="sq-fail">auto-fail</span>{% else %}{{ mark(c.passed == 1) }}{% endif %}</td><td class="num">{{ c.critical_flags or '' }}</td></tr>
+{% else %}<tr><td colspan="10" class="muted">No calls match.</td></tr>{% endfor %}</tbody></table></div></section>
+{% if is_admin %}<section class="card subtle"><h2>Score a recording</h2>
+<form id="sq-up" class="sq-filter" data-url="{{ url_for('speechqa.upload') }}" data-csrf="{{ csrf_token() }}"><label>Audio file<input type="file" id="sq-file" accept="audio/*" required></label><label>Agent<input id="sq-agent" placeholder="simagent01"></label>
+<label>List type<input id="sq-lt" placeholder="WEB_FRESH"></label><button class="btn btn-primary btn-sm">Transcribe &amp; score</button> <span id="sq-msg" class="muted small"></span></form>
+<div class="muted small">Runs locally on this box; nothing is uploaded anywhere. Synthetic or test audio only.</div>
+<script src="{{ url_for('speechqa.static', filename='speechqa.js') }}" defer></script>
+</section>{% endif %}
+{% endblock %}

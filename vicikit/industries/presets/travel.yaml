@@ -1,0 +1,118 @@
+name: travel
+title: Travel (booking, cruise, vacation packages and membership)
+vertical: travel
+summary: >-
+  Travel sales and service: inbound reservations and itinerary changes (high ticket, long consideration,
+  sharp seasonality), outbound follow-up on quote requests and abandoned searches, and loyalty / membership
+  renewal. Vacation-club and "free trip" outbound telemarketing is the most regulated corner of the vertical
+  and is excluded here; the preset covers legitimate agency and cruise-line style selling.
+direction: {outbound: 0.35, inbound: 0.65}
+lab: {slot: 10, campaign_id: ITRAV}
+campaign:
+  campaign_name: IND Travel
+  dial_method: RATIO
+  auto_dial_level: 1.5
+  max_drop_pct: 2.0
+  target_wait_sec: 12
+  hopper_level: 80
+  lead_order: DOWN COUNT
+  dial_timeout: 24
+  local_call_time: 9am-9pm
+  amd: true
+  recording: ALLCALLS
+  dial_statuses: [NEW, NA, B, A, AA, DROP, CALLBK, QUOTED]
+statuses:
+  - {status: BOOKED, name: Trip booked - deposit taken, stage: conversion, human_answered: true, sale: true, customer_contact: true, completed: true}
+  - {status: QUOTED, name: Quote sent - follow up, stage: qualify, human_answered: true, customer_contact: true, scheduled_callback: true}
+  - {status: HOLD, name: Option hold placed, stage: qualify, human_answered: true, customer_contact: true, scheduled_callback: true}
+  - {status: MEMBER, name: Membership renewed, stage: conversion, human_answered: true, sale: true, customer_contact: true, completed: true}
+  - {status: DATES, name: Dates not set, stage: contact, human_answered: true, customer_contact: true, scheduled_callback: true}
+  - {status: PRICE, name: Price too high, stage: contact, human_answered: true, customer_contact: true, not_interested: true, completed: true}
+  - {status: BOOKON, name: Booked online elsewhere, stage: contact, human_answered: true, customer_contact: true, not_interested: true, completed: true}
+  - {status: NOANS, name: No answer - left voicemail, stage: none, answering_machine: true}
+  - {status: WN, name: Wrong number, stage: bad_data, human_answered: true, unworkable: true, completed: true}
+funnel:
+  objective: sale
+  contact: [BOOKED, QUOTED, HOLD, MEMBER, DATES, PRICE, BOOKON, NI, CALLBK]
+  qualify: [QUOTED, HOLD, BOOKED, MEMBER]
+  conversion: [BOOKED, MEMBER]
+cadence:
+  speed_to_lead_sec: 120
+  max_attempts: 10
+  max_attempts_per_day: 2
+  retry_minutes: {NA: 180, B: 30, A: 240, AA: 240, DROP: 30, QUOTED: 2880}
+  schedule: "day 0: instant and +1 h; day 1; day 3; day 7; then weekly until hold or fare-expiry deadline; seasonal waves (Jan wave season, summer, holiday)"
+  recycle: {after_days: 45, to_tier: aged, resets: 1}
+  callbacks: "quote follow-ups at 2 days and at fare-hold expiry; final-payment reminders 75 and 45 days before departure; post-trip callback for review and rebook"
+  lead_scoring: "travel window within 120 days, party size, budget, prior trips, destination demand and inventory"
+lists:
+  - {tier: quote, list_type: QUOTE_REQ, name: Quote requests and abandoned searches, source: own_web, share: 0.3, rank: [50, 92], age_days: [0, 5], consent_rate: 0.97, consent_type: pewc, cost_usd: [0, 12], mobile_rate: 0.85, consent_host: trips,
+     sim: {human: 0.42, machine: 0.25, busy: 0.04, disconnected: 0.03, conversion: 0.11, dnc: 0.015, callback_interest: 0.16}}
+  - {tier: inbound, list_type: INBOUND, name: Inbound reservations, source: inbound_dids, share: 0.2, rank: [70, 99], age_days: [0, 0], consent_rate: 1.0, consent_type: inbound_initiated, cost_usd: [5, 40], mobile_rate: 0.8,
+     sim: {human: 0.92, machine: 0.02, busy: 0.01, disconnected: 0.0, conversion: 0.3, dnc: 0.0, callback_interest: 0.1}}
+  - {tier: member, list_type: MEMBERS, name: Past travelers and members, source: own_customers, share: 0.3, rank: [40, 90], age_days: [90, 1500], consent_rate: 0.9, consent_type: ebr, cost_usd: [0, 0], mobile_rate: 0.8, dnc_rate: 0.02,
+     sim: {human: 0.38, machine: 0.28, busy: 0.04, disconnected: 0.05, conversion: 0.07, dnc: 0.02, callback_interest: 0.1}}
+  - {tier: aged, list_type: AGED_90, name: Aged inquiries, source: own_crm, share: 0.2, rank: [3, 35], age_days: [31, 540], consent_rate: 0.8, consent_type: pewc, cost_usd: [0, 1], mobile_rate: 0.85, dnc_rate: 0.05, consent_host: trips,
+     sim: {human: 0.2, machine: 0.3, busy: 0.05, disconnected: 0.12, conversion: 0.012, dnc: 0.05, callback_interest: 0.05}}
+compliance:
+  ruleset: tcpa_telemarketing
+  consent: [pewc, ebr, inbound_initiated]
+  calling_hours: {start: "09:00", end: "20:00"}
+  state_overrides: {FL: {end: "20:00", max_calls_24h: 3}, OK: {end: "20:00", max_calls_24h: 3}}
+  dnc: [national, state, internal]
+  recording_disclosure: true
+  licensing: "Seller-of-travel registration or bonding is required in CA, FL, HI and WA, among other states; confirm before selling to residents or from agents located there."
+  notes:
+    - "TSR 16 CFR 310.3(a)(1): disclose total cost, material restrictions and refund policy before payment; for prize or free-trip offers disclose odds, no-purchase-necessary and the conditions."
+    - "Vacation-club / timeshare outbound and free-trip promotions are excluded from this preset because of high deception risk; run them only with counsel and a dedicated rule pack."
+    - Taxes, resort fees and cancellation penalties must be stated before the deposit is taken.
+    - Consent to be called about a quote does not consent to third-party marketing.
+    - Honor opt-outs across all telemarketing (FCC 26-67 revocation rules, effective Nov 25 2026).
+ivr:
+  template: inbound_sales
+  greeting: "Thanks for calling about your trip. This call is recorded."
+  menu: [{digit: "1", label: Book or quote a trip, queue: TRAV_SALES}, {digit: "2", label: Change or cancel a booking, queue: TRAV_SERVICE}, {digit: "3", label: Member services, queue: TRAV_MEMBER}]
+  queues:
+    - {name: TRAV_SALES, skills: [travel_consultant], sla: {answer_pct: 80, within_sec: 25}, overflow: callback}
+    - {name: TRAV_SERVICE, skills: [service], sla: {answer_pct: 80, within_sec: 45}, overflow: callback}
+    - {name: TRAV_MEMBER, skills: [membership], sla: {answer_pct: 75, within_sec: 60}, overflow: voicemail}
+qa_scorecard:
+  - {item: "Recorded-line notice and agency identity", weight: 10, critical: true}
+  - {item: "Dates, party, budget and preferences discovered", weight: 20}
+  - {item: "Total price including taxes and fees quoted before deposit", weight: 20, critical: true}
+  - {item: "Cancellation, change and refund policy disclosed", weight: 20, critical: true}
+  - {item: "Insurance offered without pressure", weight: 10}
+  - {item: "Confirmation, final-payment date and next step read back", weight: 10}
+  - {item: "Enthusiasm, rapport and DNC request honored", weight: 10}
+crm_pipeline: [Inquiry, Contacted, Quoted, Hold, Deposit, Final payment, Documents sent, Travelled, Review and rebook]
+kpis:
+  contact_rate: [0.2, 0.45]
+  close_rate_per_quote: [0.1, 0.3]
+  average_booking_value_usd: [2500, 9000]
+  inbound_conversion: [0.2, 0.4]
+  cost_per_booking_usd: [40, 300]
+lead_sources:
+  - {type: own web quote requests, cost: "$0-$12", quality: mid-high}
+  - {type: inbound reservation calls, cost: "$5-$40", quality: high}
+  - {type: past travelers and members, cost: "$0", quality: mid-high}
+  - {type: aged inquiries, cost: "$0-$1", quality: low}
+generator:
+  fields:
+    trip_type: {type: choice, values: [cruise, resort_all_inclusive, europe_tour, family_theme_park, honeymoon, group_trip, ski, safari_luxury], weights: [26, 20, 12, 15, 8, 8, 6, 5]}
+    party_size: {type: int, min: 1, max: 8}
+    departure_window_days: {type: choice, values: [30, 60, 120, 240, 365], weights: [12, 25, 33, 20, 10]}
+    budget_usd: {type: lognormal, median: 5200, sigma: 0.6, min: 700, max: 60000, round: 100}
+    destination: {type: choice, values: [caribbean, mexico, hawaii, alaska, mediterranean, northern_europe, asia, domestic_us], weights: [24, 18, 10, 8, 12, 6, 8, 14]}
+    loyalty_tier: {type: choice, values: [none, silver, gold, platinum], weights: [55, 25, 14, 6]}
+    prior_trips: {type: int, min: 0, max: 15}
+    needs_insurance: {type: bool, p: 0.42}
+    flexible_dates: {type: bool, p: 0.38}
+components:
+  dialer_modes: [RATIO (low), MANUAL (consultant outbound), inbound reservations queue]
+  inbound: skills IVR (sales, change/cancel, membership) with seasonal call-surge overflow and virtual hold
+  compliance: TSR price/refund disclosure gate, seller-of-travel state table, excluded timeshare scripts, PEWC check
+  speech_qa: price-and-policy disclosure scoring (critical), upsell pressure detection
+  crm: trip pipeline with deposit and final-payment dates, post-trip rebooking
+  balancer_objective: sale
+sources:
+  - https://www.ecfr.gov/current/title-16/chapter-I/subchapter-C/part-310

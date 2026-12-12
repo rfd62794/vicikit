@@ -1,0 +1,121 @@
+name: saas_support
+title: SaaS inbound support and customer success
+vertical: software
+summary: >-
+  B2B software support desk: inbound phone, with priority routing by plan and severity, plus proactive
+  outbound for onboarding, renewals, churn-risk and incident follow-up. The service goal is first-contact
+  resolution inside an SLA; "conversion" means a resolved issue, a completed onboarding, or a renewal saved.
+  Calls are business-to-business with account-level context, so the design leans on routing, SLAs and CSAT
+  rather than dialing aggressiveness.
+direction: {outbound: 0.15, inbound: 0.85}
+lab: {slot: 12, campaign_id: ISAAS}
+campaign:
+  campaign_name: IND SaaS support
+  dial_method: INBOUND_MAN
+  auto_dial_level: 0
+  max_drop_pct: 1.0
+  target_wait_sec: 20
+  hopper_level: 40
+  lead_order: DOWN RANK
+  dial_timeout: 30
+  local_call_time: 9am-5pm
+  amd: false
+  recording: ALLCALLS
+  dial_statuses: [NEW, NA, B, CALLBK, FUP]
+statuses:
+  - {status: RESOLV, name: Resolved on call, stage: conversion, human_answered: true, customer_contact: true, completed: true}
+  - {status: ESCAL, name: Escalated to tier 2, stage: qualify, human_answered: true, customer_contact: true, completed: true}
+  - {status: FUP, name: Follow-up scheduled, stage: qualify, human_answered: true, customer_contact: true, scheduled_callback: true}
+  - {status: ONBRD, name: Onboarding session done, stage: conversion, human_answered: true, customer_contact: true, completed: true}
+  - {status: RENEW, name: Renewal confirmed, stage: conversion, human_answered: true, sale: true, customer_contact: true, completed: true}
+  - {status: CHURN, name: Cancelling - save declined, stage: contact, human_answered: true, customer_contact: true, not_interested: true, completed: true}
+  - {status: BUG, name: Known bug - workaround, stage: contact, human_answered: true, customer_contact: true, completed: true}
+  - {status: FEAT, name: Feature request logged, stage: contact, human_answered: true, customer_contact: true, completed: true}
+  - {status: NOANS, name: No answer - left voicemail, stage: none, answering_machine: true}
+  - {status: WN, name: Wrong contact, stage: bad_data, human_answered: true, unworkable: true, completed: true}
+funnel:
+  objective: contact
+  contact: [RESOLV, ESCAL, FUP, ONBRD, RENEW, CHURN, BUG, FEAT, NI, CALLBK]
+  qualify: [ESCAL, FUP, RESOLV, ONBRD]
+  conversion: [RESOLV, ONBRD, RENEW]
+cadence:
+  speed_to_lead_sec: 300
+  max_attempts: 4
+  max_attempts_per_day: 2
+  retry_minutes: {NA: 240, B: 60, FUP: 1440}
+  schedule: "P1: callback within 15 min; P2 within 1 h; P3 within 1 business day; onboarding day 1, 7 and 30; renewal 90 / 60 / 30 days; CSAT callback after P1 or detractor survey"
+  recycle: {after_days: 14, to_tier: free, resets: 0}
+  callbacks: "virtual-hold callbacks within SLA; incident follow-up when the fix ships"
+  lead_scoring: "ARR, plan tier, health score, open P1 count, renewal date, seat utilization"
+lists:
+  - {tier: enterprise, list_type: ENTERPRISE, name: Enterprise accounts (dedicated CSM), source: crm_accounts, share: 0.1, rank: [80, 99], age_days: [0, 30], consent_rate: 1.0, consent_type: b2b_business_line, cost_usd: [0, 0], mobile_rate: 0.5, dnc_rate: 0.0, consent_host: app,
+     sim: {human: 0.7, machine: 0.15, busy: 0.03, disconnected: 0.01, conversion: 0.7, dnc: 0.0, callback_interest: 0.08}}
+  - {tier: midmarket, list_type: MIDMARKET, name: Mid-market accounts, source: crm_accounts, share: 0.25, rank: [55, 85], age_days: [0, 60], consent_rate: 1.0, consent_type: b2b_business_line, cost_usd: [0, 0], mobile_rate: 0.55, dnc_rate: 0.0, consent_host: app,
+     sim: {human: 0.6, machine: 0.2, busy: 0.04, disconnected: 0.02, conversion: 0.6, dnc: 0.0, callback_interest: 0.08}}
+  - {tier: smb, list_type: SMB, name: SMB accounts, source: crm_accounts, share: 0.4, rank: [25, 60], age_days: [0, 120], consent_rate: 1.0, consent_type: b2b_business_line, cost_usd: [0, 0], mobile_rate: 0.65, dnc_rate: 0.0, consent_host: app,
+     sim: {human: 0.5, machine: 0.25, busy: 0.05, disconnected: 0.03, conversion: 0.5, dnc: 0.0, callback_interest: 0.08}}
+  - {tier: free, list_type: FREE_TRIAL, name: Free and trial users, source: product_signups, share: 0.25, rank: [5, 40], age_days: [0, 30], consent_rate: 0.9, consent_type: pec, cost_usd: [0, 0], mobile_rate: 0.7, dnc_rate: 0.01, consent_host: app,
+     sim: {human: 0.35, machine: 0.3, busy: 0.05, disconnected: 0.05, conversion: 0.3, dnc: 0.02, callback_interest: 0.08}}
+compliance:
+  ruleset: existing_customer
+  consent: [inbound_initiated, b2b_business_line, pec]
+  calling_hours: {start: "08:00", end: "20:00"}
+  dnc: [internal]
+  recording_disclosure: true
+  licensing: "None for support itself; recording consent follows the strictest state (all-party consent) and data-processing terms in the customer contract (DPA, SOC 2 scope)."
+  notes:
+    - "B2B calls to business lines are generally outside the TSR DNC provisions, but calls to mobile numbers of individuals still follow TCPA consent; proactive outreach uses contact details the customer provided for account purposes."
+    - "Disclose recording at the start of every call (all-party-consent states such as CA, FL, IL, WA) and again if the call transfers to another recorded line."
+    - "Never read back or confirm credentials; verify identity with account-level challenge questions or a signed-in session token before account changes (SOC 2 / ISO 27001 access control)."
+    - "Mask card data in recordings (PCI DSS) and do not collect secrets on the phone."
+    - Honor opt-outs from proactive outreach on every channel (FCC 26-67 revocation rules, effective Nov 25 2026).
+ivr:
+  template: inbound_service
+  greeting: "Thanks for calling support. This call is recorded. If you have a production outage, press 1 now."
+  menu: [{digit: "1", label: Production outage - priority, queue: SAAS_P1}, {digit: "2", label: Technical support, queue: SAAS_TECH}, {digit: "3", label: Billing and renewals, queue: SAAS_BILL}, {digit: "4", label: Onboarding, queue: SAAS_ONBRD}]
+  queues:
+    - {name: SAAS_P1, skills: [tier2, incident], sla: {answer_pct: 95, within_sec: 15}, overflow: callback}
+    - {name: SAAS_TECH, skills: [tier1], sla: {answer_pct: 80, within_sec: 30}, overflow: callback}
+    - {name: SAAS_BILL, skills: [billing, csm], sla: {answer_pct: 80, within_sec: 45}, overflow: callback}
+    - {name: SAAS_ONBRD, skills: [onboarding], sla: {answer_pct: 80, within_sec: 60}, overflow: voicemail}
+qa_scorecard:
+  - {item: "Recording notice and identity verification before account changes", weight: 15, critical: true}
+  - {item: "Issue restated and severity correctly assigned", weight: 15}
+  - {item: "Troubleshooting followed the runbook and reproduction captured", weight: 20}
+  - {item: "Correct escalation with full context (no repeat questions)", weight: 15}
+  - {item: "No credentials requested or read aloud", weight: 15, critical: true}
+  - {item: "Expectations and next update time set and ticket noted", weight: 10}
+  - {item: "Empathy, clear language and closing summary", weight: 10}
+crm_pipeline: [Ticket opened, Triaged, In progress, Escalated, Waiting on customer, Resolved, CSAT sent, Reopened, Closed]
+kpis:
+  first_contact_resolution: [0.6, 0.8]
+  csat: [0.8, 0.95]
+  avg_speed_of_answer_sec: [20, 60]
+  abandon_rate: [0.03, 0.08]
+  p1_response_sla_met: [0.95, 1.0]
+lead_sources:
+  - {type: CRM account feed, cost: "$0", quality: high}
+  - {type: product signups, cost: "$0", quality: low-mid}
+generator:
+  fields:
+    company_size: {type: choice, values: ["1-10", "11-50", "51-200", "201-1000", "1000+"], weights: [18, 30, 24, 17, 11], by_tier: {enterprise: [0, 0, 5, 30, 65], midmarket: [0, 10, 50, 40, 0], smb: [40, 50, 10, 0, 0], free: [60, 30, 8, 2, 0]}}
+    plan: {type: choice, values: [free, starter, pro, business, enterprise], weights: [10, 25, 30, 25, 10], by_tier: {enterprise: [0, 0, 0, 10, 90], midmarket: [0, 5, 40, 55, 0], smb: [0, 45, 50, 5, 0], free: [85, 15, 0, 0, 0]}}
+    arr_usd: {type: lognormal, median: 18000, sigma: 1.1, min: 0, max: 900000, round: 100}
+    seats: {type: int, min: 1, max: 600}
+    severity: {type: choice, values: [P1, P2, P3, P4], weights: [4, 16, 50, 30]}
+    issue_category: {type: choice, values: [login_sso, integration_api, billing_invoice, performance, data_import, permissions, how_to, bug_report], weights: [16, 18, 10, 9, 8, 10, 22, 7]}
+    health_score: {type: int, min: 10, max: 100}
+    renewal_in_days: {type: int, min: 5, max: 365}
+    open_tickets: {type: choice, values: [0, 1, 2, 3, 6], weights: [45, 28, 15, 8, 4]}
+    csat_last: {type: choice, values: [1, 2, 3, 4, 5], weights: [4, 6, 15, 30, 45]}
+components:
+  dialer_modes: [INBOUND_MAN (agent-initiated callbacks), RATIO off, MANUAL for CSM outreach]
+  inbound: priority skills routing (plan x severity), screen-pop from account, virtual hold callback, after-hours follow-the-sun overflow
+  compliance: recording-notice gate, identity verification prompt, PCI pause-and-resume for payments
+  speech_qa: score 100% of P1 calls, 10% sample otherwise; credential-phrase detection (critical)
+  crm: account health, ticket timeline, renewal pipeline with churn-risk alerts
+  balancer_objective: contact
+sources:
+  - https://www.ecfr.gov/current/title-47/chapter-I/subchapter-B/part-64/subpart-L/section-64.1200
+  - https://www.pcisecuritystandards.org/
+  - https://www.aicpa-cima.com/topic/audit-assurance/audit-and-assurance-greater-than-soc-2

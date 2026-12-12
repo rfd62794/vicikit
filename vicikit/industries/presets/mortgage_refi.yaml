@@ -1,0 +1,124 @@
+name: mortgage_refi
+title: Mortgage purchase and refinance
+vertical: financial_services
+summary: >-
+  Loan officers working purchase and refinance leads. Speed to lead is everything: rate-shopping borrowers
+  submit to several lenders and the first lender to reach them wins the application. Outbound speed-to-lead
+  with a short, dense contact cadence, plus an inbound rate-quote line and a past-client / portfolio
+  retention campaign. Conversion is a completed application (1003) with a locked rate as the stretch goal.
+direction: {outbound: 0.6, inbound: 0.4}
+lab: {slot: 6, campaign_id: IMORT}
+campaign:
+  campaign_name: IND Mortgage and refi
+  dial_method: RATIO
+  auto_dial_level: 1.5
+  max_drop_pct: 2.0
+  target_wait_sec: 10
+  hopper_level: 100
+  lead_order: DOWN COUNT
+  dial_timeout: 24
+  local_call_time: 9am-9pm
+  amd: true
+  recording: ALLCALLS
+  dial_statuses: [NEW, NA, B, A, AA, AB, DROP, CALLBK, RATEFU]
+statuses:
+  - {status: APPL, name: Application taken, stage: conversion, human_answered: true, sale: true, customer_contact: true, completed: true}
+  - {status: LOCK, name: Rate locked, stage: conversion, human_answered: true, sale: true, customer_contact: true, completed: true}
+  - {status: RATEFU, name: Quoted - rate follow-up, stage: qualify, human_answered: true, customer_contact: true, scheduled_callback: true}
+  - {status: DOCS, name: Pre-qual - needs documents, stage: qualify, human_answered: true, customer_contact: true, scheduled_callback: true}
+  - {status: CREDIT, name: Credit not qualifying, stage: none, human_answered: true, customer_contact: true, unworkable: true, completed: true}
+  - {status: NOEQTY, name: Insufficient equity, stage: none, human_answered: true, customer_contact: true, unworkable: true, completed: true}
+  - {status: OOSTAT, name: State not licensed, stage: none, human_answered: true, customer_contact: true, unworkable: true, completed: true}
+  - {status: OTHERL, name: Went with another lender, stage: contact, human_answered: true, customer_contact: true, not_interested: true, completed: true}
+  - {status: RATEHI, name: Rate not low enough, stage: contact, human_answered: true, customer_contact: true, not_interested: true, completed: true}
+  - {status: NOANS, name: No answer - left voicemail, stage: none, answering_machine: true}
+  - {status: WN, name: Wrong number, stage: bad_data, human_answered: true, unworkable: true, completed: true}
+funnel:
+  objective: sale
+  contact: [APPL, LOCK, RATEFU, DOCS, CREDIT, NOEQTY, OOSTAT, OTHERL, RATEHI, NI, CALLBK]
+  qualify: [APPL, LOCK, RATEFU, DOCS]
+  conversion: [APPL, LOCK]
+cadence:
+  speed_to_lead_sec: 30
+  max_attempts: 15
+  max_attempts_per_day: 5
+  retry_minutes: {NA: 45, B: 5, A: 90, AA: 90, DROP: 10, RATEFU: 720, DOCS: 1440}
+  schedule: "minute 0, +2 min, +15 min, +1 h, evening; days 1-2 x3; days 3-10 daily; days 11-30 every 3 days; then monthly rate-drop reminders"
+  recycle: {after_days: 30, to_tier: aged, resets: 1}
+  callbacks: "rate-follow-up callbacks fire when the market moves 25 bp below the quoted rate; document callbacks have a named date"
+  lead_scoring: "credit 680+, LTV <= 80%, purchase date within 60 days, rate gap >= 0.75 pt, cash-out reason"
+lists:
+  - {tier: exclusive, list_type: WEB_EXCL, name: Exclusive real-time leads, source: exclusive_web, share: 0.2, rank: [65, 98], age_days: [0, 1], consent_rate: 0.99, consent_type: pewc, cost_usd: [40, 150], mobile_rate: 0.88, consent_host: loans,
+     sim: {human: 0.5, machine: 0.2, busy: 0.03, disconnected: 0.02, conversion: 0.14, dnc: 0.015, callback_interest: 0.15}}
+  - {tier: shared, list_type: WEB_SHARED, name: Shared marketplace leads, source: shared_web, share: 0.3, rank: [35, 75], age_days: [0, 2], consent_rate: 0.95, consent_type: pewc, cost_usd: [12, 50], mobile_rate: 0.88, consent_host: loans,
+     sim: {human: 0.35, machine: 0.25, busy: 0.05, disconnected: 0.04, conversion: 0.06, dnc: 0.02, callback_interest: 0.1}}
+  - {tier: client, list_type: PAST_CLIENT, name: Past clients and portfolio, source: own_portfolio, share: 0.15, rank: [55, 95], age_days: [180, 1800], consent_rate: 0.9, consent_type: ebr, cost_usd: [0, 0], mobile_rate: 0.8, dnc_rate: 0.02,
+     sim: {human: 0.4, machine: 0.28, busy: 0.04, disconnected: 0.05, conversion: 0.08, dnc: 0.02, callback_interest: 0.12}}
+  - {tier: aged, list_type: AGED_90, name: Aged leads 30-365d, source: aged_lead_store, share: 0.35, rank: [5, 40], age_days: [31, 365], consent_rate: 0.8, consent_type: pewc, cost_usd: [0.15, 2], mobile_rate: 0.86, dnc_rate: 0.07, consent_host: loans,
+     sim: {human: 0.2, machine: 0.33, busy: 0.05, disconnected: 0.12, conversion: 0.012, dnc: 0.07, callback_interest: 0.04}}
+compliance:
+  ruleset: tcpa_telemarketing
+  consent: [pewc, ebr, inbound_initiated]
+  calling_hours: {start: "09:00", end: "20:00"}
+  state_overrides: {FL: {end: "20:00", max_calls_24h: 3}, OK: {end: "20:00", max_calls_24h: 3}, MD: {end: "20:00", max_calls_24h: 3}}
+  dnc: [national, state, internal]
+  recording_disclosure: true
+  licensing: "Loan officers need an active NMLS license and state authority in the borrower's state (SAFE Act); check state mortgage-solicitation and telemarketing registration."
+  notes:
+    - "CFPB Mortgage Advertising rule (Reg N, 12 CFR 1014): no misrepresenting rates, fees, government affiliation or the lender's identity; keep call recordings and advertising records 24 months."
+    - "Trigger leads: the Homebuyers Privacy Protection Act (2025) restricts credit-bureau 'trigger' lead sales; do not buy or call trigger lists unless the consumer opted in (confirm current effective rules with counsel)."
+    - Autodialed or prerecorded calls and texts to cell phones need prior express written consent; shared-lead consent must name or clearly cover the calling lender.
+    - "Do not quote an APR or rate as available without the required triggering-term disclosures (Reg Z advertising)."
+    - Honor opt-outs across all telemarketing (FCC 26-67 revocation rules, effective Nov 25 2026).
+ivr:
+  template: inbound_sales
+  greeting: "Thanks for calling about mortgage and refinance options. This call is recorded."
+  menu: [{digit: "1", label: Rate quote or new loan, queue: MORT_SALES}, {digit: "2", label: Existing application status, queue: MORT_PROC}, {digit: "3", label: Existing loan servicing, queue: MORT_SERVICE}]
+  queues:
+    - {name: MORT_SALES, skills: [nmls_loan_officer], sla: {answer_pct: 90, within_sec: 15}, overflow: callback}
+    - {name: MORT_PROC, skills: [processor], sla: {answer_pct: 80, within_sec: 45}, overflow: callback}
+    - {name: MORT_SERVICE, skills: [servicing], sla: {answer_pct: 80, within_sec: 60}, overflow: voicemail}
+qa_scorecard:
+  - {item: "Recorded-line notice, lender name and NMLS number given", weight: 10, critical: true}
+  - {item: "Purpose, property, occupancy, credit range and timeline discovered", weight: 20}
+  - {item: "Rate quote with required disclosures and no guarantee of approval", weight: 20, critical: true}
+  - {item: "Loan estimate / next-step timing explained", weight: 10}
+  - {item: "No government affiliation or misleading rate claims", weight: 15, critical: true}
+  - {item: "Clear next step booked (application or callback with time)", weight: 15}
+  - {item: "Rapport and DNC request honored", weight: 10}
+crm_pipeline: [New lead, Contacted, Pre-qualified, Application, Processing, Underwriting, Conditional approval, Clear to close, Funded, Past client]
+kpis:
+  contact_rate: [0.2, 0.45]
+  application_rate_per_contact: [0.08, 0.2]
+  funded_rate_per_application: [0.5, 0.75]
+  aht_sec: [420, 1200]
+  cost_per_funded_loan_usd: [800, 3500]
+lead_sources:
+  - {type: exclusive real-time leads, cost: "$40-$150", quality: high}
+  - {type: shared marketplace leads, cost: "$12-$50", quality: mid}
+  - {type: own portfolio and past clients, cost: "$0", quality: high}
+  - {type: aged leads, cost: "$0.15-$2", quality: low}
+generator:
+  fields:
+    loan_purpose: {type: choice, values: [refinance_rate_term, cash_out_refi, purchase, heloc, va_irrrl], weights: [34, 25, 28, 8, 5]}
+    home_value_usd: {type: lognormal, median: 410000, sigma: 0.45, min: 100000, max: 2500000, round: 1000}
+    ltv_pct: {type: int, min: 40, max: 98}
+    loan_balance_usd: {type: expr, expr: "round(home_value_usd * ltv_pct / 100 / 1000) * 1000"}
+    credit_score: {type: normal, mean: 704, sd: 55, min: 520, max: 820, round: 1}
+    current_rate_pct: {type: normal, mean: 6.4, sd: 0.9, min: 3.0, max: 9.5, round: 0.125}
+    occupancy: {type: choice, values: [primary, second_home, investment], weights: [82, 6, 12]}
+    property_type: {type: choice, values: [single_family, condo, townhome, multi_unit], weights: [72, 10, 12, 6]}
+    employment: {type: choice, values: [w2, self_employed, retired, military], weights: [64, 20, 10, 6]}
+    veteran: {type: bool, p: 0.11}
+    timeline_days: {type: choice, values: [14, 30, 60, 90, 180], weights: [15, 30, 25, 18, 12]}
+components:
+  dialer_modes: [RATIO (low level for fast human answer), MANUAL (click-to-call for fresh leads)]
+  inbound: rate-quote queue with skills by state license, processor status line, servicing queue
+  compliance: PEWC certificate check, NMLS state-license gate, 24-month recording retention, trigger-lead suppression list
+  speech_qa: score application calls for rate-claim and affiliation phrases (critical), disclosure timing
+  crm: loan pipeline with milestone dates and rate-drop alerts
+  balancer_objective: sale
+sources:
+  - https://www.ecfr.gov/current/title-12/chapter-X/part-1014
+  - https://www.ecfr.gov/current/title-47/chapter-I/subchapter-B/part-64/subpart-L/section-64.1200
+  - https://www.nmlsconsumeraccess.org/

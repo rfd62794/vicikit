@@ -1,0 +1,117 @@
+name: final_expense
+title: Final expense life insurance
+vertical: insurance
+summary: >-
+  Small whole-life / burial policies ($5k-$35k face) sold by phone to seniors 50-85. Mostly outbound to
+  real-time web, Facebook and direct-mail leads plus bought live transfers and inbound calls; agents quote
+  and submit a carrier application on the call (sale), or book a callback with the decision maker.
+direction: {outbound: 0.7, inbound: 0.3}
+lab: {slot: 0, campaign_id: IFEX}
+campaign:
+  campaign_name: IND Final expense insurance
+  dial_method: ADAPT_TAPERED
+  auto_dial_level: 2.0
+  max_drop_pct: 2.5
+  target_wait_sec: 10
+  hopper_level: 100
+  lead_order: DOWN COUNT
+  dial_timeout: 26
+  local_call_time: 9am-9pm
+  amd: true
+  recording: ALLCALLS
+  dial_statuses: [NEW, NA, B, A, AA, AB, DROP, CALLBK, NOANS, FUP]
+statuses:
+  - {status: SALE, name: App submitted, stage: conversion, human_answered: true, sale: true, customer_contact: true, completed: true}
+  - {status: QUOTED, name: Quoted - thinking it over, stage: qualify, human_answered: true, customer_contact: true, scheduled_callback: true}
+  - {status: FUP, name: Follow up - spouse decides, stage: qualify, human_answered: true, customer_contact: true}
+  - {status: NQAGE, name: Not qualified - age, stage: none, human_answered: true, customer_contact: true, unworkable: true, completed: true}
+  - {status: NQHLTH, name: Not qualified - health, stage: none, human_answered: true, customer_contact: true, unworkable: true, completed: true}
+  - {status: HASCOV, name: Already has coverage, stage: contact, human_answered: true, customer_contact: true, not_interested: true, completed: true}
+  - {status: NOANS, name: No answer - left voicemail, stage: none, answering_machine: true}
+  - {status: WN, name: Wrong number, stage: bad_data, human_answered: true, unworkable: true, completed: true}
+funnel:
+  objective: sale
+  contact: [QUOTED, FUP, NQAGE, NQHLTH, HASCOV, NI, SALE, CALLBK]
+  qualify: [QUOTED, FUP, SALE]
+  conversion: [SALE]
+cadence:
+  speed_to_lead_sec: 60
+  max_attempts: 10
+  max_attempts_per_day: 3
+  retry_minutes: {NA: 120, B: 15, A: 240, AA: 240, DROP: 30, NOANS: 1440}
+  schedule: "day 0: 0 min, +10 min, +4 h; days 1-3: 2/day (late morning, 4-7 pm local); days 4-14: 1 every other day"
+  recycle: {after_days: 14, to_tier: aged, resets: 1}
+  callbacks: agent-owned (USERONLY) callbacks within 48 h; spouse/decision-maker follow-ups ranked first
+  lead_scoring: "rank = source quality x age decay x (age 60-80 bonus) x face-amount fit"
+lists:
+  - {tier: fresh, list_type: WEB_FRESH, name: Real-time web / FB leads <24h, source: facebook_form, share: 0.3, rank: [60, 95], age_days: [0, 1], consent_rate: 0.98, consent_type: pewc, cost_usd: [12, 30], mobile_rate: 0.7,
+     sim: {human: 0.5, machine: 0.2, busy: 0.03, disconnected: 0.03, conversion: 0.12, dnc: 0.01, callback_interest: 0.12}}
+  - {tier: transfer, list_type: LIVE_TRANSFER, name: Bought live transfers, source: live_transfer_vendor, share: 0.1, rank: [80, 99], age_days: [0, 0], consent_rate: 1.0, consent_type: inbound_initiated, cost_usd: [20, 110], mobile_rate: 0.6,
+     sim: {human: 0.85, machine: 0.05, busy: 0.02, disconnected: 0.0, conversion: 0.25, dnc: 0.0, callback_interest: 0.1}}
+  - {tier: mailer, list_type: DIRECT_MAIL, name: Direct-mail reply cards, source: direct_mail_bre, share: 0.2, rank: [50, 85], age_days: [2, 30], consent_rate: 0.95, consent_type: pec, cost_usd: [27, 90], mobile_rate: 0.35,
+     sim: {human: 0.45, machine: 0.25, busy: 0.04, disconnected: 0.04, conversion: 0.1, dnc: 0.01, callback_interest: 0.12}}
+  - {tier: aged, list_type: AGED_90, name: Aged leads 30-365 days, source: aged_lead_store, share: 0.4, rank: [15, 55], age_days: [30, 365], consent_rate: 0.85, consent_type: pewc, cost_usd: [0.25, 4.5], mobile_rate: 0.65, dnc_rate: 0.05,
+     sim: {human: 0.25, machine: 0.3, busy: 0.05, disconnected: 0.12, conversion: 0.03, dnc: 0.05, callback_interest: 0.05}}
+compliance:
+  ruleset: tcpa_telemarketing
+  consent: [pewc, pec, inbound_initiated]
+  calling_hours: {start: "09:00", end: "20:00"}
+  state_overrides: {FL: {end: "20:00", max_calls_24h: 3}, OK: {end: "20:00", max_calls_24h: 3}}
+  dnc: [national, state, internal]
+  recording_disclosure: true
+  licensing: "Agent must hold a resident or non-resident life license in the lead's state and be appointed with the carrier."
+  notes:
+    - Autodialed / prerecorded calls to cell phones need prior express written consent (TCPA 47 CFR 64.1200(a)(2)); one-to-one consent rule was vacated (11th Cir. 2025), bundled consent still must be clear and unmistakable.
+    - Senior consumers; many states have senior-specific suitability and replacement rules for life insurance.
+    - Honor opt-outs across all telemarketing (FCC 26-67 revocation rules, effective Nov 25 2026).
+ivr:
+  template: inbound_sales
+  greeting: "Thanks for calling about final expense coverage. This call is recorded."
+  menu: [{digit: "1", label: New quote, queue: FEX_SALES}, {digit: "2", label: Existing application, queue: FEX_SERVICE}]
+  queues:
+    - {name: FEX_SALES, skills: [life_license], sla: {answer_pct: 80, within_sec: 20}, overflow: callback}
+    - {name: FEX_SERVICE, skills: [service], sla: {answer_pct: 80, within_sec: 60}, overflow: voicemail}
+qa_scorecard:
+  - {item: "Recorded-line disclosure and agent name/company in first 30 s", weight: 15, critical: true}
+  - {item: "Verified age, state and decision maker", weight: 10}
+  - {item: "Health questions asked verbatim from carrier script", weight: 15, critical: true}
+  - {item: "Needs discovery (burial cost, existing coverage, beneficiaries)", weight: 15}
+  - {item: "Presented at least two face amounts / premiums", weight: 10}
+  - {item: "No misleading statements (e.g. 'government program')", weight: 15, critical: true}
+  - {item: "Payment / draft date confirmed and read-back", weight: 10}
+  - {item: "Tone, empathy and pace for senior callers", weight: 10}
+crm_pipeline: [New lead, Contacted, Quoted, Application started, Submitted, Issued, Paid / placed, Chargeback risk]
+kpis:
+  contact_rate: [0.15, 0.35]
+  close_rate_per_contact: [0.08, 0.2]
+  placement_rate: [0.6, 0.8]
+  aht_sec: [900, 1800]
+  cost_per_sale_usd: [150, 450]
+lead_sources:
+  - {type: aged, cost: "$0.25-$4.50", quality: low-mid}
+  - {type: real-time web / Facebook, cost: "$12-$70", quality: mid-high}
+  - {type: direct mail reply cards, cost: "$27-$90", quality: mid-high, note: "older demographic, more landlines"}
+  - {type: live transfer, cost: "$20-$110 (pre-vetted up to $300)", quality: high}
+  - {type: inbound call (pay per call), cost: "$18-$80", quality: high}
+generator:
+  fields:
+    age: {type: int, min: 50, max: 85}
+    gender: {type: choice, values: [F, M], weights: [58, 42]}
+    face_amount: {type: choice, values: [5000, 10000, 15000, 20000, 25000, 35000], weights: [10, 30, 25, 18, 12, 5]}
+    smoker: {type: bool, p: 0.18}
+    health_tier: {type: choice, values: [level, graded, guaranteed_issue], weights: [55, 25, 20]}
+    has_existing_policy: {type: bool, p: 0.35}
+    monthly_budget_usd: {type: expr, expr: "round(face_amount / 1000 * (2.2 + (age - 50) * 0.12) * (1.35 if smoker else 1.0))"}
+    beneficiary: {type: choice, values: [spouse, child, grandchild, other], weights: [40, 42, 10, 8]}
+components:
+  dialer_modes: [ADAPT_TAPERED, RATIO, MANUAL callbacks]
+  inbound: inbound sales queue for pay-per-call and transfers, callback overflow
+  compliance: PEWC check, state calling windows, FL/OK 3-per-24h, DNC scrub every 31 days
+  speech_qa: scorecard on every sale + 10% sample, flag misrepresentation phrases
+  crm: policy pipeline with carrier status and chargeback watch
+  balancer_objective: sale
+sources:
+  - https://inboundfinalexpenseleads.com/final-expense-lead-prices
+  - https://www.finalexpensemarketing.com/pricing
+  - https://www.getinsureleads.com/blog/insurance-leads-cost-per-lead
+  - https://tcpa.com/files/insurance-marketing-coalition-v-fcc-eleventh-circuit-one-to-one-consent-opinion-2025.pdf

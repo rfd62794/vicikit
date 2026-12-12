@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Rule pack{% endblock %}
+{% block body %}
+<div class="page-head"><h1>Rule pack <code>{{ rp.version }}#{{ rp.sha256[:12] }}</code></h1><div class="muted small">{{ rp.disclaimer }} Each decision records this version, so an audit can show which rules applied. Clients may tighten these (<code>modules.compliance.rules</code>) but never loosen the federal floor.</div></div>
+<section class="card"><h2>Federal floor</h2><table><tbody>
+<tr><td>Calling window</td><td>{{ rp.federal.window.start }}–{{ rp.federal.window.end }} called party's local time</td><td class="small muted">{{ rp.federal.source }}</td></tr>
+<tr><td>National DNC scrub</td><td>every {{ rp.federal.national_dnc_max_age_days }} days</td><td class="small muted">{{ rp.federal.national_dnc_source }}</td></tr>
+<tr><td>Abandon ceiling</td><td>{{ rp.federal.abandon_ceiling_pct }}% / {{ rp.federal.abandon_window_days }} days</td><td class="small muted">{{ rp.federal.abandon_source }}</td></tr>
+<tr><td>EBR</td><td>{{ rp.federal.ebr_purchase_days }} d purchase · {{ rp.federal.ebr_inquiry_days }} d inquiry</td><td class="small muted">{{ rp.federal.ebr_source }}</td></tr>
+<tr><td>Revocation</td><td>honour within {{ rp.federal.revocation_processing_business_days }} business days</td><td class="small muted">{{ rp.federal.revocation_source }}</td></tr>
+<tr><td>Reassigned numbers</td><td>RND check (mock in lab)</td><td class="small muted">{{ rp.federal.rnd_source }}</td></tr></tbody></table></section>
+<section class="card"><h2>State rules <span class="badge dry">verify with counsel</span></h2><div class="table-wrap"><table><thead><tr><th>State</th><th>Window</th><th>Day exceptions</th><th>Attempts / 24 h</th><th>State DNC</th><th>Source</th></tr></thead><tbody>
+{% for st, r in rp.states.items()|sort %}<tr><td><b>{{ st }}</b></td><td>{{ r.window or '–' }}</td><td class="small">{% for d, w in (r.days or {}).items() %}{{ d }}: {{ w or 'none' }} {% endfor %}{{ 'no holidays' if r.no_holidays }}</td><td>{{ r.max_attempts_24h or '–' }}</td><td>{{ '✓' if r.dnc_list }}</td><td class="small muted">{{ r.source }}</td></tr>{% endfor %}</tbody></table></div></section>
+<section class="card"><h2>Internal policy</h2><pre class="small">{{ rp.internal|tojson(indent=2) }}</pre></section>
+{% endblock %}

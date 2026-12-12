@@ -1,0 +1,144 @@
+"""Pacing: dial level from the drop-rate ceiling and the agents' wait time.
+
+Rules, in priority order (the drop ceiling always wins):
+
+1. Hard ceiling. ``max_drop_pct`` (default 3.0, the FTC TSR / Ofcom abandoned-call
+   limit, measured per campaign over 30 days) is never to be crossed. The pacer
+   aims below it, at ``ceiling - drop_buffer_pct`` (default 3.0 - 0.5 = 2.5%).
+   It uses the *worse* of the 30-day rate and the recent-hours rate (when the
+   recent window has at least ``min_answered`` answered calls), so a bad hour
+   reacts at once instead of being averaged away.
+     * effective drop >= ceiling      -> step down by ``max_change`` (hard)
+     * effective drop >= soft target  -> step down by ``step``
+     * no drop data                   -> never increase
+2. Agent wait. With drops under the soft target, move toward
+   ``target_wait_sec`` (default 10 s average wait between calls per agent):
+   wait well above target -> raise; wait below ``target_wait_sec - tolerance``
+   -> lower (agents are saturated, the next answered call is likely a drop).
+   The size of the move is proportional to log(wait / target), at most
+   ``max_change`` per step.
+3. Projection. An increase is refused if the projected drop rate at the new
+   level, ``drop * (new/cur) ** drop_elasticity`` (default 2.5 - drops grow
+   faster than linearly with lines per agent), would reach the soft target.
+4. List mix. The recommended lists' expected human-answer rate vs the
+   campaign norm scales the result (more answers per dial -> fewer lines).
+5. Clamp to [min, max] and the guardrails' min/max_dial_level, round to
+   ``step``.
+
+For VICIdial's ADAPT_* methods (the dialer paces itself) the pacer instead
+recommends ``adaptive_dropped_percentage`` <= the soft target and
+``adaptive_maximum_level`` <= the max dial level.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional
+
+PACING_DEFAULTS = {
+    "enabled": True, "min": 1.0, "max": 4.0, "step": 0.25, "max_change": 0.5,
+    "drop_buffer_pct": 0.5, "target_wait_sec": 10.0, "wait_tolerance_sec": 3.0,
+    "drop_elasticity": 2.5, "min_answered": 100, "recent_hours": 3,
+}
+
+
+@dataclass
+class PacingDecision:
+    current: Optional[float]
+    new: Optional[float]
+    reasons: List[str] = field(default_factory=list)
+    effective_drop_pct: Optional[float] = None
+    soft_target_pct: float = 2.5
+    ceiling_pct: float = 3.0
+    adaptive: Dict[str, Any] = field(default_factory=dict)     # ADAPT_* field recommendations
+
+    @property
+    def reason(self) -> str:
+        return "; ".join(self.reasons)
+
+
+def _round(x: float, step: float) -> float:
+    return round(round(x / step) * step, 2)
+
+
+def decide(cur: Optional[float], dial_method: str, cfg: Dict, guard: Dict, *, drop_30d: Optional[float],
+           drop_recent: Optional[float] = None, answered_recent: int = 0, wait_per_call: Optional[float] = None,
+           answer_ratio: float = 1.0, adaptive_now: Optional[Dict] = None) -> PacingDecision:
+    c = {**PACING_DEFAULTS, **(cfg or {})}
+    ceiling = float(guard.get("max_drop_pct", 3.0))
+    soft = max(0.1, ceiling - float(c["drop_buffer_pct"]))
+    if "target_drop_pct" in (cfg or {}):                 # v0.4 early config name
+        soft = min(soft, float(cfg["target_drop_pct"]))
+    lo = max(float(c["min"]), float(guard.get("min_dial_level", c["min"])))
+    hi = min(float(c["max"]), float(guard.get("max_dial_level", c["max"])))
+    dec = PacingDecision(current=cur, new=cur, ceiling_pct=ceiling, soft_target_pct=soft)
+    method = (dial_method or "").upper()
+    drops = [d for d in (drop_30d, drop_recent if answered_recent >= c["min_answered"] else None) if d is not None]
+    eff = max(drops) if drops else None
+    dec.effective_drop_pct = eff
+    if method in ("MANUAL", "INBOUND_MAN"):
+        dec.new = None
+        dec.reasons.append(f"dial method {dial_method}: dial level not used")
+        return dec
+    if method.startswith("ADAPT"):
+        a = adaptive_now or {}
+        dp, ml = a.get("adaptive_dropped_percentage"), a.get("adaptive_maximum_level")
+        if dp is None or float(dp) > soft:
+            dec.adaptive["adaptive_dropped_percentage"] = _fmt(soft)
+        if ml is None or float(ml) > hi:
+            dec.adaptive["adaptive_maximum_level"] = _fmt(hi)
+        dec.reasons.append(f"{method}: VICIdial paces itself; its drop target is held at <= {soft:g}% "
+                           f"({ceiling:g}% ceiling - {c['drop_buffer_pct']:g} buffer) and max level <= {hi:g}")
+        dec.new = cur
+        return dec
+    if cur is None or not c.get("enabled", True):
+        return dec
+    step, mx = float(c["step"]), float(c["max_change"])
+    new = cur
+    if eff is None:
+        dec.reasons.append("no drop-rate data -> no increase")
+        allow_up = False
+    elif eff >= ceiling:
+        new = cur - mx
+        dec.reasons.append(f"drop rate {eff:.2f}% is at/above the {ceiling:g}% ceiling -> step down {mx:g}")
+        allow_up = False
+    elif eff >= soft:
+        new = cur - step
+        dec.reasons.append(f"drop rate {eff:.2f}% >= {soft:g}% (ceiling {ceiling:g}% - buffer) -> step down {step:g}")
+        allow_up = False
+    else:
+        dec.reasons.append(f"drop rate {eff:.2f}% under the {soft:g}% target")
+        allow_up = True
+    if eff is not None and eff < soft and wait_per_call is not None:
+        tgt, tol = float(c["target_wait_sec"]), float(c["wait_tolerance_sec"])
+        if wait_per_call > tgt + tol or wait_per_call < tgt - tol:
+            move = max(-mx, min(mx, 0.5 * math.log(max(wait_per_call, 0.5) / tgt) * cur))
+            new = cur + move
+            dec.reasons.append(f"agents wait {wait_per_call:.1f}s per call vs {tgt:g}s target -> "
+                               f"{'raise' if move > 0 else 'lower'} {abs(move):.2f}")
+        else:
+            dec.reasons.append(f"agents wait {wait_per_call:.1f}s per call (target {tgt:g}s +/- {tol:g}) -> hold")
+    elif wait_per_call is None:
+        dec.reasons.append("no agent wait data")
+    if abs(answer_ratio - 1.0) > 0.02:
+        new = new * answer_ratio
+        dec.reasons.append(f"list mix answer rate x{answer_ratio:.2f}")
+    if new > cur and not allow_up:
+        new = cur
+    if new > cur and eff is not None and eff > 0:
+        proj = eff * (new / cur) ** float(c["drop_elasticity"])
+        if proj >= soft:
+            # largest level whose projection stays under the soft target
+            cap = cur * (soft / eff) ** (1 / float(c["drop_elasticity"]))
+            new = max(cur, min(new, cap - 1e-9))
+            dec.reasons.append(f"projected drop {proj:.2f}% at the higher level would reach {soft:g}% -> capped")
+    new = min(max(new, cur - mx), cur + mx)
+    new = _round(min(max(new, lo), hi), step)
+    if eff is not None and eff >= soft and new > cur:     # rounding must never undo a step down
+        new = cur
+    dec.new = new
+    return dec
+
+
+def _fmt(x: float) -> str:
+    return f"{x:g}"

@@ -1,0 +1,118 @@
+name: solar
+title: Residential solar
+vertical: home_energy
+summary: >-
+  Homeowner solar (and battery) appointment setting. Setters qualify homeowner status, roof, shade,
+  utility bill and credit, then book an in-home or virtual consultation for a closer. Leads are often
+  shared with 2-4 installers, so speed to lead and a high callback cadence drive results.
+direction: {outbound: 0.85, inbound: 0.15}
+lab: {slot: 3, campaign_id: ISOLAR}
+campaign:
+  campaign_name: IND Residential solar
+  dial_method: ADAPT_TAPERED
+  auto_dial_level: 2.5
+  max_drop_pct: 2.5
+  target_wait_sec: 8
+  hopper_level: 200
+  lead_order: DOWN COUNT
+  dial_timeout: 24
+  local_call_time: 9am-9pm
+  amd: true
+  recording: ALLCALLS
+  dial_statuses: [NEW, NA, B, A, AA, AB, DROP, CALLBK, NOSHOW]
+statuses:
+  - {status: APPT, name: Consultation booked, stage: conversion, human_answered: true, customer_contact: true, completed: true}
+  - {status: SALE, name: Contract signed, stage: conversion, human_answered: true, sale: true, customer_contact: true, completed: true}
+  - {status: QUAL, name: Qualified - needs spouse, stage: qualify, human_answered: true, customer_contact: true, scheduled_callback: true}
+  - {status: RENTER, name: Renter / not owner, stage: none, human_answered: true, customer_contact: true, unworkable: true, completed: true}
+  - {status: SHADE, name: Roof / shade disqualified, stage: none, human_answered: true, customer_contact: true, unworkable: true, completed: true}
+  - {status: LOWBIL, name: Bill too low, stage: none, human_answered: true, customer_contact: true, unworkable: true, completed: true}
+  - {status: HASSOL, name: Already has solar, stage: contact, human_answered: true, customer_contact: true, not_interested: true, completed: true}
+  - {status: NOSHOW, name: Appointment no-show - reset, stage: qualify, human_answered: true, customer_contact: true}
+funnel:
+  objective: appointment
+  contact: [APPT, SALE, QUAL, RENTER, SHADE, LOWBIL, HASSOL, NOSHOW, NI, CALLBK]
+  qualify: [QUAL, APPT, NOSHOW, SALE]
+  conversion: [APPT]
+cadence:
+  speed_to_lead_sec: 60
+  max_attempts: 12
+  max_attempts_per_day: 3
+  retry_minutes: {NA: 90, B: 10, A: 180, AA: 180, DROP: 20, NOSHOW: 60}
+  schedule: "day 0: instant, +5 min, +30 min, evening; days 1-5 x2; days 6-21 every 2-3 days; aged lists 8-12 touches"
+  recycle: {after_days: 21, to_tier: aged, resets: 2}
+  callbacks: "no-shows re-set within 24 h; confirm appointments the evening before and 2 h prior"
+  lead_scoring: "bill >= $120, owner, credit 640+, south/west roof, sunny state, shared-with count"
+lists:
+  - {tier: exclusive, list_type: WEB_FRESH, name: Exclusive real-time web leads, source: exclusive_web, share: 0.2, rank: [65, 98], age_days: [0, 1], consent_rate: 0.99, consent_type: pewc, cost_usd: [100, 400], mobile_rate: 0.85,
+     sim: {human: 0.5, machine: 0.22, busy: 0.03, disconnected: 0.02, conversion: 0.25, dnc: 0.01, callback_interest: 0.12}}
+  - {tier: shared, list_type: WEB_SHARED, name: Shared web leads (2-4 buyers), source: shared_web, share: 0.3, rank: [40, 80], age_days: [0, 2], consent_rate: 0.95, consent_type: pewc, cost_usd: [20, 150], mobile_rate: 0.85,
+     sim: {human: 0.35, machine: 0.28, busy: 0.04, disconnected: 0.04, conversion: 0.12, dnc: 0.02, callback_interest: 0.1}}
+  - {tier: transfer, list_type: LIVE_TRANSFER, name: Live / warm transfers, source: transfer_vendor, share: 0.1, rank: [80, 99], age_days: [0, 0], consent_rate: 1.0, consent_type: inbound_initiated, cost_usd: [125, 175], mobile_rate: 0.85,
+     sim: {human: 0.85, machine: 0.05, busy: 0.02, disconnected: 0.0, conversion: 0.4, dnc: 0.0, callback_interest: 0.1}}
+  - {tier: aged, list_type: AGED_90, name: Aged leads 30-365d, source: aged_lead_store, share: 0.4, rank: [5, 45], age_days: [30, 365], consent_rate: 0.85, consent_type: pewc, cost_usd: [0.17, 3], mobile_rate: 0.85, dnc_rate: 0.06,
+     sim: {human: 0.2, machine: 0.32, busy: 0.05, disconnected: 0.12, conversion: 0.04, dnc: 0.06, callback_interest: 0.05}}
+compliance:
+  ruleset: tcpa_telemarketing
+  consent: [pewc, inbound_initiated]
+  calling_hours: {start: "09:00", end: "20:00"}
+  state_overrides: {FL: {end: "20:00", max_calls_24h: 3}, OK: {end: "20:00", max_calls_24h: 3}, MD: {end: "20:00", max_calls_24h: 3}}
+  dnc: [national, state, internal]
+  recording_disclosure: true
+  licensing: "Home-improvement / solicitation registrations vary by state and city; some states require registered telemarketer status (e.g. TX, FL)."
+  notes:
+    - Solar is a frequent TCPA litigation target; keep consent certificate (form URL, timestamp, text) per lead and scrub litigators.
+    - "Shared leads: consent must name or clearly cover the calling installer (bundled consent allowed post IMC v. FCC, but must be clear and unmistakable)."
+ivr:
+  template: outbound_callback
+  greeting: "Thanks for returning our call about solar savings for your home. This call is recorded."
+  menu: [{digit: "1", label: Schedule or change consultation, queue: SOLAR_SET}, {digit: "2", label: Existing customer, queue: SOLAR_SERVICE}]
+  queues:
+    - {name: SOLAR_SET, skills: [setter], sla: {answer_pct: 80, within_sec: 20}, overflow: callback}
+    - {name: SOLAR_SERVICE, skills: [service], sla: {answer_pct: 80, within_sec: 60}, overflow: voicemail}
+qa_scorecard:
+  - {item: "Recording notice, company and purpose stated", weight: 10, critical: true}
+  - {item: "Confirmed homeowner and decision makers (all on title present)", weight: 15}
+  - {item: "Qualified bill, roof age / shade, credit range", weight: 20}
+  - {item: "No promise of free panels or guaranteed government payments", weight: 20, critical: true}
+  - {item: "Appointment time confirmed with both decision makers", weight: 15}
+  - {item: "Rebuttals handled respectfully, DNC request honored", weight: 10, critical: true}
+  - {item: "Energy, tone and active listening", weight: 10}
+crm_pipeline: [New lead, Contacted, Qualified, Appointment set, Appointment sat, Proposal, Contract signed, Site survey, Permitted, Installed, PTO]
+kpis:
+  contact_rate: [0.15, 0.35]
+  set_rate_per_contact: [0.08, 0.2]
+  show_rate: [0.55, 0.75]
+  close_rate_per_sit: [0.15, 0.3]
+  cost_per_appointment_usd: [150, 600]
+lead_sources:
+  - {type: shared web leads, cost: "$20-$150", quality: mid}
+  - {type: exclusive web leads, cost: "$40-$400", quality: high}
+  - {type: live transfers, cost: "$125-$175", quality: high}
+  - {type: pre-set appointments, cost: "$150-$800", quality: high}
+  - {type: aged leads, cost: "$0.17-$3", quality: low}
+generator:
+  fields:
+    homeowner: {type: bool, p: 0.86, p_by_tier: {aged: 0.75}}
+    home_value_usd: {type: lognormal, median: 380000, sigma: 0.45, min: 90000, max: 2000000, round: 1000}
+    roof_age_years: {type: int, min: 0, max: 30}
+    roof_type: {type: choice, values: [asphalt_shingle, tile, metal, flat, slate], weights: [62, 16, 12, 8, 2]}
+    roof_facing: {type: choice, values: [south, west, east, north, flat], weights: [35, 25, 22, 10, 8]}
+    shade: {type: choice, values: [none, partial, heavy], weights: [55, 35, 10]}
+    avg_electric_bill_usd: {type: lognormal, median: 165, sigma: 0.4, min: 45, max: 700, round: 5}
+    utility: {type: choice, values: [UtilityNorth, UtilitySouth, UtilityCoop, UtilityMunicipal], weights: [40, 35, 15, 10]}
+    credit_band: {type: choice, values: ["720+", "680-719", "640-679", "<640"], weights: [35, 30, 20, 15]}
+    interest: {type: choice, values: [solar, solar_battery, battery_only], weights: [65, 28, 7]}
+    est_system_kw: {type: expr, expr: "round(avg_electric_bill_usd * 12 / 0.16 / 1400, 1)"}
+components:
+  dialer_modes: [ADAPT_TAPERED, RATIO, MANUAL (closers / confirmations)]
+  inbound: callback-return IVR, appointment change queue
+  compliance: PEWC certificate check per lead, litigator scrub, state hours and FL/OK/MD 3-per-24h
+  speech_qa: score all sets, flag "free solar" / "government program" phrases
+  crm: appointment-to-install pipeline, no-show reset tasks
+  balancer_objective: appointment
+sources:
+  - https://doneforyousolar.com/solar-leads-cost/
+  - https://skillmammoth.com/blog/solar-leads
+  - https://www.vahorizon.site/solar/blog/cost-per-appointment-benchmarks-solar/
+  - https://tcpaprimer.com/state-laws

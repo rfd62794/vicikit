@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% from "_range.html" import pct, bars %}
+{% block title %}Report builder{% endblock %}
+{% block body %}
+<div class="page-head"><h1>Report builder</h1>
+  <div class="muted small">Pick what to group by, which numbers to show and the period. Click a row to drill down. Save a layout as a view; every export is audited. You only ever see your own campaigns and teams.</div></div>
+<div class="report-grid">
+<aside class="card report-side">
+  <h2>Saved views</h2>
+  <ul class="views">
+    {% for v in views %}<li><a href="{{ url_for('reports_page', view=v.name) }}">{{ v.name }}</a>
+      <span class="muted small">{{ v.spec.level }} · {{ v.spec.by|join(' › ') }}{% if v.shared %} · shared{% endif %}{% if v.owner != user %} · by {{ v.owner }}{% endif %}</span>
+      {% if v.owner == user %}<form method="post" action="{{ url_for('reports_delete_view') }}" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="name" value="{{ v.name }}"><button class="btn btn-ghost btn-xs" aria-label="delete view {{ v.name }}">✕</button></form>{% endif %}</li>
+    {% else %}<li class="muted small">None yet.</li>{% endfor %}
+  </ul>
+  <h3>Quick starts</h3>
+  <ul class="views">
+    <li><a href="{{ url_for('reports_page', level='list', by='list_type,hour', metrics='dials,contact_rate,appt_per_contact,appt_per_dial,drop_rate') }}">List type × hour</a></li>
+    <li><a href="{{ url_for('reports_page', level='list', by='list', metrics='dials,contact_rate,appts,appt_per_dial,sales,conv_per_dial', compare='previous') }}">Lists vs previous period</a></li>
+    <li><a href="{{ url_for('reports_page', level='list', by='dow', metrics='dials,contact_rate,appt_per_dial,drop_rate') }}">Weekday pattern</a></li>
+    <li><a href="{{ url_for('reports_page', level='list', by='dom', metrics='dials,contact_rate,appt_per_dial') }}">Day of month</a></li>
+    <li><a href="{{ url_for('reports_page', level='list', by='week', metrics='dials,contacts,appts,sales,contact_rate') }}">Weekly totals</a></li>
+    <li><a href="{{ url_for('reports_page', level='list', by='month', metrics='dials,contacts,appts,sales,xfers,xfer_sales') }}">Monthly totals</a></li>
+    <li><a href="{{ url_for('reports_page', level='agent', by='team', metrics='calls,contacts,appts,appt_rate,appts_per_hour,utilization,wait_per_call', compare='previous') }}">Teams vs previous</a></li>
+    <li><a href="{{ url_for('reports_page', level='agent', by='agent', metrics='contacts,appts,appt_rate,sales,conversion_rate,utilization', sort='-appt_rate') }}">Agent leaderboard</a></li>
+    <li><a href="{{ url_for('reports_page', level='list', by='list', metrics='dials,contacts,xfers,xfer_per_contact,xfer_close_rate,xfer_sale_per_dial') }}">Transfer funnel by list</a></li>
+  </ul>
+</aside>
+<div>
+<form method="get" class="card builder">
+  <div class="builder-row">
+    <label>Level <select name="level" data-autosubmit>
+      <option value="list" {{ 'selected' if level == 'list' }}>Lists / campaigns</option>
+      <option value="agent" {{ 'selected' if level == 'agent' }}>Agents / teams</option></select></label>
+    <label>Group by <input name="by" value="{{ args.by }}" list="dimlist" size="26" aria-describedby="byhelp"></label>
+    <datalist id="dimlist">{% for d in dims %}<option value="{{ d }}">{% endfor %}</datalist>
+    <label>Compare <select name="compare">
+      <option value="">—</option><option value="previous" {{ 'selected' if spec.compare == 'previous' }}>previous period</option>
+      <option value="prior_year" {{ 'selected' if spec.compare == 'prior_year' }}>same period last year</option></select></label>
+    <label>From <input type="date" name="since" value="{{ res.spec.since if res else '' }}"></label>
+    <label>To <input type="date" name="until" value="{{ res.spec.until if res else '' }}"></label>
+  </div>
+  <div class="muted small" id="byhelp">Comma-separated, outer to inner: {% for d in dims %}<code>{{ d }}</code>{{ ', ' if not loop.last }}{% endfor %}</div>
+  <div class="builder-row metrics">
+    {% set chosen = (res.spec.metrics if res else (spec.metrics or [])) %}
+    {% for m in metrics %}<label class="chk"><input type="checkbox" name="m" value="{{ m }}" {{ 'checked' if m in chosen }}> {{ metric_labels.get(m, m) }}</label>{% endfor %}
+  </div>
+  <div class="builder-row">
+    {% for k in filter_keys %}{% if not (level == 'agent' and k in ['list', 'list_type']) and not (level == 'list' and k in ['agent', 'team']) %}
+      <label class="filt">{{ dim_labels.get(k, k) }} <input name="f_{{ k }}" value="{{ args.get('f_' ~ k, '') }}" size="9" placeholder="any"></label>{% endif %}{% endfor %}
+    <input type="hidden" name="sort" value="{{ args.sort or '' }}">
+    <button class="btn btn-primary btn-sm">Run</button>
+    {% if res %}<a class="btn btn-ghost btn-sm" href="{{ url_for('reports_export', fmt='csv') }}?{{ export_qs }}">CSV</a>
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('reports_export', fmt='parquet') }}?{{ export_qs }}">Parquet</a>{% endif %}
+  </div>
+</form>
+{% if res %}
+<form method="post" action="{{ url_for('reports_save_view') }}" class="saveview">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% for k, v in args.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  <input name="name" placeholder="Save as view…" required maxlength="80" aria-label="view name">
+  <label class="chk small"><input type="checkbox" name="shared" value="1"> share with other users</label>
+  <label class="chk small"><input type="checkbox" name="keep_dates" value="1"> keep these dates</label>
+  <button class="btn btn-ghost btn-sm">Save view</button>
+</form>
+{% endif %}
+{% if err %}<div class="flash flash-bad">{{ err }}</div>{% endif %}
+{% if res %}
+<section class="card">
+  <div class="head-row"><h2>{% for b in res.spec.by %}{{ dim_labels.get(b, b) }}{{ ' › ' if not loop.last }}{% endfor %} · {{ res.spec.since }} → {{ res.spec.until }}</h2>
+    <span class="muted small">{{ res.rows|length }} row(s){% if res.truncated %} (truncated){% endif %}{% if res.compare_range %} · vs {{ res.compare_range.since }} → {{ res.compare_range.until }}{% endif %} · {{ res.ms }} ms</span></div>
+  {% if res.spec.filters %}<div class="muted small">Filters: {% for k, v in res.spec.filters.items() %}{% if v %}<span class="pill">{{ dim_labels.get(k, k) }} = {{ v|join(', ') }}</span> {% endif %}{% endfor %}</div>{% endif %}
+  {% if chart %}<div class="muted small">{{ metric_labels.get(chart.metric, chart.metric) }}</div>{{ bars(chart.svg) }}{% endif %}
+  <div class="table-wrap"><table class="compact report">
+    <thead><tr>{% for b in res.spec.by %}<th>{{ dim_labels.get(b, b) }}</th>{% endfor %}
+      {% for m in res.spec.metrics %}{% set s = '-' ~ m if args.sort != '-' ~ m else m %}<th class="num"><a href="?{{ (args|dictsort|list + [('sort', s)])|urlencode }}">{{ metric_labels.get(m, m) }}</a></th>{% if res.compare_range %}<th class="num muted">Δ</th>{% endif %}{% endfor %}
+      {% if res.drill_next %}<th></th>{% endif %}</tr></thead>
+    <tbody>
+    {% for r in res.rows %}<tr>
+      {% for b in res.spec.by %}<td>{{ label(b, r[b]) }}</td>{% endfor %}
+      {% for m in res.spec.metrics %}<td class="num">{{ '{:,}'.format(r[m]) if r[m] is not none and r[m] is integer else pct(r[m]) }}</td>
+        {% if res.compare_range %}{% set d = r[m ~ '_delta'] %}<td class="num {{ '' if d is none or d == 0 else (('good' if (d > 0) != (m in lower_better) else 'bad')) }}">{% if d is not none %}{{ '+' if d > 0 }}{{ d }}{% else %}—{% endif %}</td>{% endif %}{% endfor %}
+      {% if res.drill_next %}<td>{% if drill_links[loop.index0] %}<a class="btn btn-ghost btn-xs" href="{{ drill_links[loop.index0] }}">by {{ dim_labels.get(res.drill_next, res.drill_next)|lower }} ›</a>{% endif %}</td>{% endif %}
+    </tr>{% else %}<tr><td colspan="40" class="muted">No data for this selection.</td></tr>{% endfor %}
+    </tbody>
+    {% if res.totals %}<tfoot><tr><th colspan="{{ res.spec.by|length }}">Total</th>{% for m in res.spec.metrics %}<th class="num">{{ '{:,}'.format(res.totals[m]) if res.totals[m] is not none and res.totals[m] is integer else pct(res.totals[m]) }}</th>{% if res.compare_range %}<th class="num muted">{% if res.totals_prev and res.totals_prev[m] is not none %}was {{ '{:,}'.format(res.totals_prev[m]) if res.totals_prev[m] is integer else pct(res.totals_prev[m]) }}{% endif %}</th>{% endif %}{% endfor %}{% if res.drill_next %}<th></th>{% endif %}</tr></tfoot>{% endif %}
+  </table></div>
+</section>
+{% endif %}
+</div></div>
+{% endblock %}

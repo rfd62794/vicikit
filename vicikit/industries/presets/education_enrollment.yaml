@@ -1,0 +1,123 @@
+name: education_enrollment
+title: Education enrollment (colleges, trade and online programs)
+vertical: education
+summary: >-
+  Admissions advisors converting prospective students from web inquiries, financial-aid and program-info
+  requests into scheduled interviews, applications and starts. Speed to lead and persistent multi-channel
+  follow-up over several weeks drive results; the funnel runs inquiry, advisor conversation, application,
+  admit, enroll and start. Compliance centers on consent, truthful program claims and the Title IV
+  incentive-compensation ban.
+direction: {outbound: 0.8, inbound: 0.2}
+lab: {slot: 9, campaign_id: IEDU}
+campaign:
+  campaign_name: IND Education enrollment
+  dial_method: RATIO
+  auto_dial_level: 1.8
+  max_drop_pct: 2.0
+  target_wait_sec: 10
+  hopper_level: 100
+  lead_order: DOWN COUNT
+  dial_timeout: 24
+  local_call_time: 9am-9pm
+  amd: true
+  recording: ALLCALLS
+  dial_statuses: [NEW, NA, B, A, AA, AB, DROP, CALLBK, APPSTR, FAFSA]
+statuses:
+  - {status: ENROLL, name: Enrolled - start date set, stage: conversion, human_answered: true, sale: true, customer_contact: true, completed: true}
+  - {status: APPSUB, name: Application submitted, stage: conversion, human_answered: true, customer_contact: true, completed: true}
+  - {status: INTVW, name: Admissions interview set, stage: conversion, human_answered: true, customer_contact: true, scheduled_callback: true}
+  - {status: APPSTR, name: Application started, stage: qualify, human_answered: true, customer_contact: true, scheduled_callback: true}
+  - {status: FAFSA, name: Financial aid pending, stage: qualify, human_answered: true, customer_contact: true, scheduled_callback: true}
+  - {status: NOTELG, name: Not eligible for program, stage: none, human_answered: true, customer_contact: true, unworkable: true, completed: true}
+  - {status: OOSTAT, name: State not authorized, stage: none, human_answered: true, customer_contact: true, unworkable: true, completed: true}
+  - {status: COST, name: Cost or schedule concern, stage: contact, human_answered: true, customer_contact: true, not_interested: true, completed: true}
+  - {status: OTHSCH, name: Chose another school, stage: contact, human_answered: true, customer_contact: true, not_interested: true, completed: true}
+  - {status: NOANS, name: No answer - left voicemail, stage: none, answering_machine: true}
+  - {status: WN, name: Wrong number, stage: bad_data, human_answered: true, unworkable: true, completed: true}
+funnel:
+  objective: appointment
+  contact: [ENROLL, APPSUB, INTVW, APPSTR, FAFSA, NOTELG, OOSTAT, COST, OTHSCH, NI, CALLBK]
+  qualify: [INTVW, APPSTR, FAFSA, APPSUB, ENROLL]
+  conversion: [INTVW, APPSUB, ENROLL]
+cadence:
+  speed_to_lead_sec: 60
+  max_attempts: 16
+  max_attempts_per_day: 3
+  retry_minutes: {NA: 120, B: 15, A: 240, AA: 240, DROP: 30, APPSTR: 1440, FAFSA: 2880}
+  schedule: "day 0: instant, +10 min, +2 h; days 1-4 x2 (morning and early evening); days 5-14 daily; days 15-45 every 3 days; align to next start-date deadline"
+  recycle: {after_days: 45, to_tier: aged, resets: 2}
+  callbacks: "application and FAFSA callbacks scheduled with the student at an agreed time; start-date deadline reminders at 14, 7 and 2 days"
+  lead_scoring: "program fit, HS or prior credits, start window under 60 days, funding plan, military or employer-sponsored"
+lists:
+  - {tier: exclusive, list_type: WEB_EXCL, name: Exclusive inquiries, source: exclusive_web, share: 0.2, rank: [60, 98], age_days: [0, 1], consent_rate: 0.99, consent_type: pewc, cost_usd: [25, 90], mobile_rate: 0.92, consent_host: enroll,
+     sim: {human: 0.5, machine: 0.2, busy: 0.03, disconnected: 0.02, conversion: 0.14, dnc: 0.01, callback_interest: 0.18}}
+  - {tier: shared, list_type: WEB_SHARED, name: Shared aggregator leads, source: shared_web, share: 0.35, rank: [30, 70], age_days: [0, 3], consent_rate: 0.95, consent_type: pewc, cost_usd: [8, 40], mobile_rate: 0.92, consent_host: enroll,
+     sim: {human: 0.33, machine: 0.25, busy: 0.05, disconnected: 0.05, conversion: 0.06, dnc: 0.02, callback_interest: 0.12}}
+  - {tier: inbound, list_type: INBOUND, name: Inbound program-info calls, source: paid_search_call, share: 0.1, rank: [70, 99], age_days: [0, 0], consent_rate: 1.0, consent_type: inbound_initiated, cost_usd: [20, 70], mobile_rate: 0.9,
+     sim: {human: 0.9, machine: 0.02, busy: 0.01, disconnected: 0.0, conversion: 0.25, dnc: 0.0, callback_interest: 0.12}}
+  - {tier: aged, list_type: AGED_90, name: Aged and past-term inquiries, source: own_crm, share: 0.35, rank: [5, 40], age_days: [31, 540], consent_rate: 0.8, consent_type: pewc, cost_usd: [0, 2], mobile_rate: 0.9, dnc_rate: 0.05, consent_host: enroll,
+     sim: {human: 0.2, machine: 0.3, busy: 0.05, disconnected: 0.12, conversion: 0.015, dnc: 0.06, callback_interest: 0.05}}
+compliance:
+  ruleset: tcpa_telemarketing
+  consent: [pewc, ebr, inbound_initiated]
+  calling_hours: {start: "09:00", end: "20:00"}
+  state_overrides: {FL: {end: "20:00", max_calls_24h: 3}, OK: {end: "20:00", max_calls_24h: 3}, MD: {end: "20:00", max_calls_24h: 3}}
+  dnc: [national, state, internal]
+  recording_disclosure: true
+  licensing: "Schools need state authorization (and SARA / state approval for distance programs) in the student's state; the dialer must suppress states where the program is not authorized."
+  notes:
+    - "Title IV schools: no commissions, bonuses or other incentive payments based on securing enrollments (34 CFR 668.14(b)(22)); advisor scorecards must not tie pay to enrollment counts."
+    - "Truthful program claims: do not guarantee jobs, salary, transferability of credits, accreditation outcomes or loan forgiveness; use published outcome disclosures (gainful-employment-style and state-required)."
+    - Lead aggregators must show the school or an explicit consent list; one inquiry does not consent to every school (clear and unmistakable consent).
+    - Student-loan and FAFSA help must not imply government affiliation.
+    - Honor opt-outs on every channel (FCC 26-67 revocation rules, effective Nov 25 2026).
+ivr:
+  template: inbound_sales
+  greeting: "Thanks for calling about our programs. This call is recorded."
+  menu: [{digit: "1", label: Learn about programs, queue: EDU_ADMIS}, {digit: "2", label: Current student, queue: EDU_STUDENT}, {digit: "3", label: Financial aid, queue: EDU_FINAID}]
+  queues:
+    - {name: EDU_ADMIS, skills: [advisor], sla: {answer_pct: 80, within_sec: 20}, overflow: callback}
+    - {name: EDU_STUDENT, skills: [student_services], sla: {answer_pct: 80, within_sec: 60}, overflow: voicemail}
+    - {name: EDU_FINAID, skills: [financial_aid], sla: {answer_pct: 75, within_sec: 90}, overflow: callback}
+qa_scorecard:
+  - {item: "Recorded-line notice, school name and purpose in first 20 seconds", weight: 10, critical: true}
+  - {item: "Goals, prior education, timeline and funding discovered", weight: 20}
+  - {item: "Program, cost, duration and accreditation described accurately", weight: 20, critical: true}
+  - {item: "No guarantee of job, salary or credit transfer", weight: 20, critical: true}
+  - {item: "Financial aid explained without implying government affiliation", weight: 10}
+  - {item: "Clear next step with date (interview, application, FAFSA)", weight: 10}
+  - {item: "Respect for pace and DNC request", weight: 10}
+crm_pipeline: [Inquiry, Contacted, Interview scheduled, Application started, Application submitted, Admitted, Financial aid complete, Enrolled, Started, Retained 30 days]
+kpis:
+  contact_rate: [0.25, 0.5]
+  application_rate_per_contact: [0.1, 0.25]
+  enroll_rate_per_application: [0.3, 0.6]
+  start_rate_per_enroll: [0.7, 0.9]
+  cost_per_start_usd: [250, 2500]
+lead_sources:
+  - {type: exclusive web inquiries, cost: "$25-$90", quality: high}
+  - {type: shared aggregator leads, cost: "$8-$40", quality: mid}
+  - {type: paid-search inbound calls, cost: "$20-$70", quality: high}
+  - {type: aged CRM inquiries, cost: "$0-$2", quality: low}
+generator:
+  fields:
+    program: {type: choice, values: [nursing_cna, medical_assisting, it_cybersecurity, business_degree, trades_hvac, trades_welding, cdl_trucking, cosmetology, coding_bootcamp, mba_online], weights: [14, 10, 12, 14, 8, 6, 8, 6, 8, 14]}
+    modality: {type: choice, values: [online, on_campus, hybrid], weights: [50, 30, 20]}
+    education_level: {type: choice, values: [some_hs, hs_ged, some_college, associate, bachelor], weights: [6, 40, 26, 10, 18]}
+    age: {type: int, min: 18, max: 58}
+    start_window_days: {type: choice, values: [14, 30, 60, 90, 180], weights: [20, 30, 25, 15, 10]}
+    funding_plan: {type: choice, values: [fafsa, employer, gi_bill, self_pay, undecided], weights: [45, 8, 10, 12, 25]}
+    military_affiliated: {type: bool, p: 0.1}
+    employed: {type: bool, p: 0.62}
+    wants_info_only: {type: bool, p: 0.28}
+components:
+  dialer_modes: [RATIO, MANUAL (advisor-led interviews)]
+  inbound: program-info and financial-aid queues, callback overflow, SMS handoff for application links
+  compliance: PEWC check naming the school, state-authorization suppression, call-hours by lead state, scorecard excludes enrollment-count pay
+  speech_qa: score 100% of application-driving calls for guarantee and affiliation phrases (critical)
+  crm: admissions funnel with start-date cohorts and retention check
+  balancer_objective: appointment
+sources:
+  - https://www.ecfr.gov/current/title-34/subtitle-B/chapter-VI/part-668/subpart-B/section-668.14
+  - https://www.ecfr.gov/current/title-47/chapter-I/subchapter-B/part-64/subpart-L/section-64.1200
+  - https://www.nc-sara.org/

@@ -1,0 +1,63 @@
+# Local VICIdial lab (see /workspace/vicidial-lab or LAB.md). Localhost only.
+# Load credentials first:  set -a; . /workspace/vicidial-lab/credentials.env; set +a
+client: lab
+server:
+  base_url: http://127.0.0.1:8088
+  verify_tls: false
+backend: api
+credentials:            # lab apiuser: level 9, API + admin UI access
+  user_env: VICI_LAB_USER
+  pass_env: VICI_LAB_PASS
+api:
+  source: vicikit-lab
+  timeout: 15
+  retries: 1
+  method: GET
+selenium:
+  profile: default      # verified against this lab (2.14-969a)
+  headless: true
+  timeout: 15
+  retries: 1
+  artifacts_dir: artifacts/lab
+defaults:
+  campaign_id: LABCAMP
+  list_id: "1001"
+  phone_code: "1"
+  duplicate_check: DUPLIST
+  state_dir: state/lab
+jobs:
+  - name: hopper-watch
+    type: hopper_watchdog
+    every: 5m
+    params: {campaign_id: LABCAMP, min_leads: 5, action: alert}
+
+timezone: America/New_York
+dashboard:
+  title: Dialer Control (lab)
+  host: 127.0.0.1          # localhost only; refuses anything else unless allow_remote: true
+  port: 8090
+  secret_env: VICI_DASH_SECRET
+  users:                   # passwords come from these env vars (plain or `vici hash-password` output)
+    - {user: admin, role: admin, pass_env: VICI_DASH_ADMIN_PASS}
+    - {user: viewer, role: viewer, pass_env: VICI_DASH_VIEWER_PASS}
+  lists: ["1001", "1002", "1003"]
+  guardrails:
+    max_dial_level: 3.0
+    protected_campaigns: []
+    protected_lists: []
+
+# ---- v0.4 ----
+analytics:
+  source: db                       # read-only MySQL user (SELECT on reporting tables only); api = fallback
+  db: {host: 127.0.0.1, port: 3306, database: asterisk, user_env: VICI_LAB_RO_DB_USER, pass_env: VICI_LAB_RO_DB_PASS}
+  store: state/lab/analytics.sqlite
+  lookback_hours: 3                # re-pull the last 3 h each run (late dispositions), idempotent
+  retention: {raw_days: 45, hourly_days: 400, archive: true}
+  # sale_statuses: [SALE, XFER]    # default: statuses flagged sale=Y in VICIdial
+  balancer: {objective: sale, max_active_lists: 3, min_active_lists: 1, min_dialable: 5}
+mcp:
+  allow_writes: false              # read-only unless you flip this AND the client's allow_writes
+  stdio_client: desktop
+  clients:
+    - {name: desktop, token_env: VICI_MCP_DESKTOP_TOKEN, role: admin, allow_writes: true}
+    - {name: analyst, token_env: VICI_MCP_ANALYST_TOKEN, role: viewer}

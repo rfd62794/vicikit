@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Call {{ c.call_id }}{% endblock %}
+{% block body %}
+<link rel="stylesheet" href="{{ url_for('inbound.static', filename='inbound.css') }}">
+<div class="page-head"><h1>Call {{ c.ani|phone }} <span class="muted small">→ {{ c.did|phone }}</span></h1>
+  <div class="muted"><code>{{ c.call_id }}</code> · {{ c.offered|when }} {{ tzname }} · <a href="{{ url_for('inbound.calls') }}">← all calls</a></div></div>
+<div class="ib-two">
+<section class="card"><h2>Summary</h2><table>
+  <tr><th>Business line</th><td>{{ tenants_cfg[c.tenant].title if c.tenant in tenants_cfg else c.tenant }}</td></tr>
+  <tr><th>IVR path</th><td>{{ c.path|join(' › ') if c.path else '–' }} {% if c.outcome %}<span class="badge off">{{ c.outcome }}</span>{% endif %}</td></tr>
+  <tr><th>Queue</th><td>{{ c.queue or '–' }}</td></tr>
+  <tr><th>Agent</th><td>{{ c.agent or '–' }}</td></tr>
+  <tr><th>Wait / talk</th><td>{{ c.wait|dur if c.wait is not none else '–' }} / {{ c.talk|dur if c.talk else '–' }}</td></tr>
+  <tr><th>Result</th><td>{{ 'blocked by gate: ' ~ c.blocked if c.blocked else ('abandoned (' ~ c.abandon_reason ~ ')' if c.abandon_reason else (c.result or c.status)) }}</td></tr>
+  <tr><th>Disposition</th><td>{{ c.disposition or '–' }}</td></tr>
+  <tr><th>Contact</th><td>{{ c.contact_id or 'unknown caller' }}{% if c.tier %} · {{ c.tier }}{% endif %}</td></tr>
+  {% if c.callback_of %}<tr><th>Callback of</th><td><a href="{{ url_for('inbound.call', call_id=c.callback_of) }}">{{ c.callback_of }}</a></td></tr>{% endif %}
+</table></section>
+<section class="card"><h2>Recording</h2>
+  {% if rec_ok and is_admin %}<audio controls preload="none" src="{{ url_for('inbound.recording', call_id=c.call_id) }}"></audio>
+    <div class="muted small">{{ c.rec_seconds|dur }} · playback is admin-only and audited · synthetic audio (stock Asterisk prompts)</div>
+  {% elif c.recording %}<div class="muted">A recording exists ({{ c.rec_seconds|dur }}); admin role needed to play it.</div>
+  {% else %}<div class="muted">No recording (call not bridged, or the <code>prerecord</code> gate said no).</div>{% endif %}
+</section></div>
+<section class="card"><h2>Event timeline <span class="muted small">· every <code>vicikit.event/1</code> for this call</span></h2>
+  <ul class="ib-timeline">
+  {% for e in evs %}<li><span class="muted">{{ e.ts|hhmmss }}</span><span class="ib-t-{{ e.type.split('.')[0] }}">{{ e.type }}</span><code>{{ pretty(e.data) }}</code></li>
+  {% else %}<li class="muted">No events.</li>{% endfor %}
+  </ul></section>
+{% endblock %}

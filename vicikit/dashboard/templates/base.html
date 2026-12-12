@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{{ settings.title }}{% endblock %} · {{ settings.title }}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+<script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
+<body>
+{% if user %}
+<header class="topbar">
+  <div class="brand"><span class="logo">◉</span> {{ settings.title }}{% if client_name %} <span class="client">{{ client_name }}</span>{% endif %}
+    {% if demo %}<span class="pill pill-demo">DEMO · mock data</span>{% endif %}</div>
+  {% set operate = ['dashboard','settings_page','strategy_page','balancer_page','jobs_page'] %}
+  {% set analyze = ['reports_page','lists_analytics','agents_analytics','heatmap_analytics','trends_analytics','analytics_home'] %}
+  {% set people = ['users_page','user_page','teams_page','team_page'] %}
+  <nav class="nav">
+    <a href="{{ url_for('dashboard') }}" class="{{ 'on' if nav in operate }}">Operate</a>
+    {% if has_analytics %}<a href="{{ url_for('lists_analytics') }}" class="{{ 'on' if nav in analyze }}">Analytics</a>{% endif %}
+    <a href="{{ url_for('users_page') }}" class="{{ 'on' if nav in people }}">People</a>
+    {% for m in module_nav or [] %}<a href="{{ m.url }}" class="{{ 'on' if m.on }}">{{ m.label }}</a>{% endfor %}
+    <a href="{{ url_for('audit_page') }}" class="{{ 'on' if nav == 'audit_page' }}">Audit</a>
+  </nav>
+  <form method="get" action="{{ url_for('switch_campaign') }}" class="switcher">
+    <input type="hidden" name="next" value="{{ request.path }}">
+    <label class="muted small" for="campaign-switch">Campaign</label>
+    <select id="campaign-switch" name="campaign" data-autosubmit>
+      <option value="">All in scope{% if switch_campaigns %} ({{ switch_campaigns|length }}){% endif %}</option>
+      {% for c in switch_campaigns %}<option value="{{ c }}" {{ 'selected' if c == selected_campaign }}>{{ c }}</option>{% endfor %}
+    </select>
+    <noscript><button class="btn btn-ghost btn-sm">Go</button></noscript>
+  </form>
+  <div class="who">
+    <span class="pill {{ 'pill-admin' if is_admin else 'pill-viewer' }}">{{ role }}</span> {{ user }}
+    <form method="post" action="{{ url_for('logout') }}" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn-ghost btn-sm">Log out</button>
+    </form>
+  </div>
+</header>
+{% endif %}
+{% if user %}
+<div class="subnav">
+  {% if module_active %}
+    {% for s in module_active.subnav %}<a href="{{ s.url }}" class="{{ 'on' if s.on }}">{{ s.label }}</a>{% endfor %}
+  {% elif nav in operate %}
+    <a href="{{ url_for('dashboard') }}" class="{{ 'on' if nav == 'dashboard' }}">Live</a>
+    <a href="{{ url_for('settings_page') }}" class="{{ 'on' if nav == 'settings_page' }}">Settings</a>
+    <a href="{{ url_for('strategy_page') }}" class="{{ 'on' if nav == 'strategy_page' }}">Strategy <span class="beta">beta</span></a>
+    {% if has_analytics %}<a href="{{ url_for('balancer_page') }}" class="{{ 'on' if nav == 'balancer_page' }}">Balancer v2</a>{% endif %}
+    <a href="{{ url_for('jobs_page') }}" class="{{ 'on' if nav == 'jobs_page' }}">Jobs</a>
+  {% elif nav in analyze %}
+    <a href="{{ url_for('reports_page') }}" class="{{ 'on' if nav == 'reports_page' }}">Report builder</a>
+    <a href="{{ url_for('lists_analytics') }}" class="{{ 'on' if nav in ['lists_analytics','analytics_home'] }}">List performance</a>
+    <a href="{{ url_for('agents_analytics') }}" class="{{ 'on' if nav == 'agents_analytics' }}">Agent performance</a>
+    <a href="{{ url_for('heatmap_analytics') }}" class="{{ 'on' if nav == 'heatmap_analytics' }}">Heatmaps</a>
+    <a href="{{ url_for('trends_analytics') }}" class="{{ 'on' if nav == 'trends_analytics' }}">Trends</a>
+  {% elif nav in people %}
+    <a href="{{ url_for('users_page') }}" class="{{ 'on' if nav in ['users_page','user_page'] }}">Users</a>
+    <a href="{{ url_for('teams_page') }}" class="{{ 'on' if nav in ['teams_page','team_page'] }}">Teams (user groups)</a>
+  {% endif %}
+  {% if scope_label %}<span class="scope">your scope: {{ scope_label }}</span>{% endif %}
+  {% if selected_campaign %}<span class="scope scope-sel">showing {{ selected_campaign }}</span>{% endif %}
+</div>
+{% endif %}
+<main class="wrap">
+  {% with msgs = get_flashed_messages(with_categories=true) %}
+    {% for cat, m in msgs %}<div class="flash flash-{{ cat }}">{{ m }}</div>{% endfor %}
+  {% endwith %}
+  {% block body %}{% endblock %}
+</main>
+<footer class="foot">vicikit dashboard · times in {{ settings.timezone }} · one admin core for web, CLI, jobs and MCP · every change is previewed, guarded and audited</footer>
+</body>
+</html>

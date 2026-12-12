@@ -1,0 +1,27 @@
+# v0.5 integrated platform: every module on one bus, against the bundled mock dialer (all synthetic, localhost).
+#   python -m vicikit.mock.server --port 8099 &
+#   export VICI_MOCK_USER=6666 VICI_MOCK_PASS=1234
+#   vici -c config/integrated-demo.yaml modules list            # five modules enabled
+#   vici -c config/integrated-demo.yaml modules health
+#   vici -c config/integrated-demo.yaml industries slots
+#   python -m vicikit.dashboard.demo --modules compliance,crm,industries,inbound,speechqa --platform-state state/integrated/platform
+client: integrated-demo
+server:
+  base_url: http://127.0.0.1:8099
+backend: api
+credentials: {user_env: VICI_MOCK_USER, pass_env: VICI_MOCK_PASS}
+defaults: {campaign_id: TESTCAMP, list_id: "101", state_dir: state/integrated}
+platform:
+  timezone: America/New_York
+modules:
+  compliance: {}
+  industries: {}
+  crm:
+    dialer:
+      mode: backend          # crm.click_to_dial -> Agent API external_dial on the dialer above, re-gated by compliance
+      require_gate: true
+  inbound:
+    recordings_dir: /opt/ivrlab/recordings     # where the inbound lab writes call recordings
+  speechqa:
+    engine: auto             # faster-whisper when a model is installed
+    model: base.en

@@ -1,0 +1,20 @@
+{% macro range_form(rng, since, until, extra={}) %}
+<form method="get" class="rangebar">
+  {% for k, v in extra.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  <span class="muted small">Period</span>
+  {% for d in [7, 28, 90, 180] %}<button class="btn btn-sm {{ 'btn-primary' if (not rng.since and rng.days == d) else 'btn-ghost' }}" name="days" value="{{ d }}">{{ d }}d</button>{% endfor %}
+  <span class="muted small">or</span>
+  <input type="date" name="since" value="{{ rng.since or '' }}" aria-label="from"> – <input type="date" name="until" value="{{ rng.until or '' }}" aria-label="to">
+  <button class="btn btn-ghost btn-sm">Apply</button>
+  <span class="muted small">showing {{ since }} → {{ until }}</span>
+</form>
+{% endmacro %}
+{% macro pct(v, nd=2) %}{% if v is none %}—{% else %}{{ ('%.' ~ nd ~ 'f')|format(v) }}{% endif %}{% endmacro %}
+{% macro dur(s) %}{% if s is none %}—{% else %}{{ '%d:%02d'|format(s // 3600, (s % 3600) // 60) }}{% endif %}{% endmacro %}
+{% macro bars(ch, fmt='%.2f') %}
+<svg class="chart" viewBox="0 0 {{ ch.w }} {{ ch.h }}" role="img">
+  <line x1="20" x2="{{ ch.w - 10 }}" y1="{{ ch.base }}" y2="{{ ch.base }}" stroke="#cfd6e1"/>
+  {% for b in ch.bars %}<rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" rx="2" fill="#4f7cff"><title>{{ b.label }}: {{ fmt|format(b.value) }}</title></rect>
+  {% if ch.bars|length <= 31 %}<text x="{{ b.x + b.w / 2 }}" y="{{ ch.h - 8 }}" text-anchor="middle" font-size="9" fill="#6b7686">{{ b.label }}</text>{% endif %}{% endfor %}
+</svg>
+{% endmacro %}

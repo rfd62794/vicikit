@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Jobs{% endblock %}
+{% block body %}
+<div class="page-head"><h1>Scheduled jobs</h1>
+  <div class="muted small">Windows are evaluated in each job's timezone. Toggles are stored as overrides (state/…/job_overrides.json) that a running <code>vici jobs start</code> picks up within a second; the YAML is not edited.</div></div>
+{% if not is_admin %}<div class="flash flash-info">Viewer: read-only.</div>{% endif %}
+<section class="card"><div class="table-wrap"><table>
+  <thead><tr><th>Job</th><th>Type</th><th>Every</th><th>Window</th><th>Now</th><th>Enabled</th><th>Mode</th>{% if is_admin %}<th>Actions</th>{% endif %}</tr></thead>
+  <tbody>
+  {% for j in jobs %}
+    <tr class="has-sub">
+      <td><b>{{ j.name }}</b>{% if j.name in overrides %} <span class="badge dry" title="overridden from the dashboard">override</span>{% endif %}</td>
+      <td>{{ j.type }}</td>
+      <td>{{ (j.every // 60) ~ 'm' if j.every % 60 == 0 else j.every ~ 's' }}</td>
+      <td>{{ j.days or 'every day' }} · {{ j.hours or 'all day' }}<div class="muted small">{{ j.tz or 'host time' }}</div></td>
+      <td>{% if j.in_window() %}<span class="badge ok">in window</span>{% else %}<span class="badge off">outside</span>{% endif %}</td>
+      <td>{% if j.enabled %}<span class="badge ok">on</span>{% else %}<span class="badge off">off</span>{% endif %}</td>
+      <td>{% if j.dry_run %}<span class="badge dry">dry-run</span>{% else %}<span class="badge live">live</span>{% endif %}</td>
+      {% if is_admin %}<td class="nowrap">
+        {% for action, label in [('toggle_enabled', 'Disable' if j.enabled else 'Enable'), ('toggle_dry_run', 'Go live' if j.dry_run else 'Dry-run mode'), ('run_dry', 'Dry-run now')] + ([] if j.dry_run else [('run_live', 'Run now')]) %}
+        <form method="post" action="{{ url_for('jobs_preview') }}" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="job" value="{{ j.name }}">
+          <input type="hidden" name="action" value="{{ action }}"><button class="btn btn-sm {{ 'btn-danger' if action == 'run_live' else 'btn-ghost' }}">{{ label }}</button>
+        </form>
+        {% endfor %}
+      </td>{% endif %}
+    </tr>
+    <tr class="sub"><td colspan="{{ 8 if is_admin else 7 }}" class="muted small">params: {{ j.params }}</td></tr>
+  {% else %}<tr><td colspan="8" class="muted">No jobs configured.</td></tr>{% endfor %}
+  </tbody></table></div></section>
+<section class="card"><h2>History</h2><div class="table-wrap"><table>
+  <thead><tr><th>When</th><th>Job</th><th>Trigger</th><th>Result</th><th>Summary</th><th>Actions</th></tr></thead>
+  <tbody>
+  {% for h in history %}
+    <tr><td class="nowrap">{{ h.ts|ts }}</td><td>{{ h.job }}{% if h.dry_run %} <span class="badge dry">dry-run</span>{% endif %}</td>
+      <td>{{ h.trigger or 'schedule' }}</td>
+      <td>{% if h.ok %}<span class="badge ok">ok</span>{% else %}<span class="badge bad">failed</span>{% endif %}</td>
+      <td>{{ h.summary }}</td><td class="small">{{ h.actions|join('; ') }}</td></tr>
+  {% else %}<tr><td colspan="6" class="muted">No runs yet.</td></tr>{% endfor %}
+  </tbody></table></div></section>
+{% endblock %}

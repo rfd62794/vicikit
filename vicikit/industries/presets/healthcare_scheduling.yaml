@@ -1,0 +1,121 @@
+name: healthcare_scheduling
+title: Healthcare appointment scheduling and reminders
+vertical: healthcare
+summary: >-
+  Patient access center for a clinic network: inbound scheduling, rescheduling and triage routing, plus
+  outbound appointment reminders, no-show recovery, care-gap outreach (screenings, annual wellness) and
+  recall lists. Compliance centers on HIPAA minimum-necessary and the TCPA healthcare-message conditions.
+  Conversion is a booked or confirmed visit; the KPI that matters is a lower no-show rate and a fuller schedule.
+direction: {outbound: 0.45, inbound: 0.55}
+lab: {slot: 8, campaign_id: IHLTH}
+campaign:
+  campaign_name: IND Healthcare scheduling
+  dial_method: RATIO
+  auto_dial_level: 1.2
+  max_drop_pct: 1.0
+  target_wait_sec: 15
+  hopper_level: 80
+  lead_order: DOWN RANK
+  dial_timeout: 28
+  local_call_time: 9am-9pm
+  amd: true
+  recording: ALLCALLS
+  dial_statuses: [NEW, NA, B, A, AA, AB, CALLBK, CONFRM]
+statuses:
+  - {status: BOOKED, name: Appointment booked, stage: conversion, human_answered: true, customer_contact: true, completed: true}
+  - {status: CONFRM, name: Appointment confirmed, stage: conversion, human_answered: true, customer_contact: true, completed: true}
+  - {status: RESCH, name: Rescheduled, stage: conversion, human_answered: true, customer_contact: true, completed: true}
+  - {status: CANCEL, name: Cancelled by patient, stage: contact, human_answered: true, customer_contact: true, completed: true}
+  - {status: NOSHOW, name: No-show outreach pending, stage: qualify, human_answered: true, customer_contact: true, scheduled_callback: true}
+  - {status: TRIAGE, name: Transferred to nurse triage, stage: qualify, human_answered: true, customer_contact: true, completed: true}
+  - {status: NOTPAT, name: Not the patient, stage: none, human_answered: true, unworkable: true, completed: true}
+  - {status: MOVED, name: Moved or transferred care, stage: none, human_answered: true, customer_contact: true, unworkable: true, completed: true}
+  - {status: PHONLY, name: Prefers portal or text, stage: contact, human_answered: true, customer_contact: true, not_interested: true, completed: true}
+  - {status: VMNPHI, name: Voicemail - no PHI left, stage: none, answering_machine: true}
+  - {status: WN, name: Wrong number, stage: bad_data, human_answered: true, unworkable: true, completed: true}
+funnel:
+  objective: appointment
+  contact: [BOOKED, CONFRM, RESCH, CANCEL, NOSHOW, TRIAGE, MOVED, PHONLY, NI, CALLBK]
+  qualify: [BOOKED, CONFRM, RESCH, NOSHOW]
+  conversion: [BOOKED, CONFRM, RESCH]
+cadence:
+  speed_to_lead_sec: 300
+  max_attempts: 5
+  max_attempts_per_day: 1
+  retry_minutes: {NA: 240, B: 60, A: 480, AA: 480, NOSHOW: 180}
+  schedule: "reminders 7 days, 2 days and 1 day prior (voice or text per preference); no-show outreach same day and +3 days; care-gap outreach 3 touches over 2 weeks, quarterly recall"
+  recycle: {after_days: 60, to_tier: recall, resets: 1}
+  callbacks: "patient-requested callback at the stated time; waitlist backfill calls within 10 minutes of a cancellation"
+  lead_scoring: "visit type revenue, days to appointment, no-show history, last-visit age, open referral"
+lists:
+  - {tier: reminder, list_type: REMINDER, name: Upcoming-visit reminders, source: ehr_schedule, share: 0.35, rank: [60, 99], age_days: [0, 3], consent_rate: 0.92, consent_type: patient_relationship, cost_usd: [0, 0], mobile_rate: 0.85, dnc_rate: 0.0, consent_host: portal,
+     sim: {human: 0.55, machine: 0.3, busy: 0.02, disconnected: 0.02, conversion: 0.55, dnc: 0.005, callback_interest: 0.08}}
+  - {tier: noshow, list_type: NOSHOW, name: No-show and cancellation recovery, source: ehr_schedule, share: 0.15, rank: [50, 90], age_days: [0, 7], consent_rate: 0.9, consent_type: patient_relationship, cost_usd: [0, 0], mobile_rate: 0.85, dnc_rate: 0.0, consent_host: portal,
+     sim: {human: 0.4, machine: 0.35, busy: 0.03, disconnected: 0.03, conversion: 0.3, dnc: 0.01, callback_interest: 0.12}}
+  - {tier: caregap, list_type: CARE_GAP, name: Care-gap outreach - screenings and wellness, source: population_health, share: 0.3, rank: [25, 70], age_days: [14, 400], consent_rate: 0.85, consent_type: patient_relationship, cost_usd: [0, 0.5], mobile_rate: 0.8, dnc_rate: 0.01, consent_host: portal,
+     sim: {human: 0.35, machine: 0.33, busy: 0.04, disconnected: 0.06, conversion: 0.11, dnc: 0.02, callback_interest: 0.1}}
+  - {tier: recall, list_type: RECALL, name: Annual recall and lapsed patients, source: ehr_recall, share: 0.2, rank: [5, 45], age_days: [300, 1200], consent_rate: 0.75, consent_type: patient_relationship, cost_usd: [0, 0.5], mobile_rate: 0.78, dnc_rate: 0.03, consent_host: portal,
+     sim: {human: 0.25, machine: 0.3, busy: 0.04, disconnected: 0.14, conversion: 0.05, dnc: 0.04, callback_interest: 0.06}}
+compliance:
+  ruleset: hipaa_patient
+  consent: [patient_relationship, inbound_initiated]
+  calling_hours: {start: "09:00", end: "20:00"}
+  state_overrides: {FL: {end: "20:00", max_calls_24h: 3}, OK: {end: "20:00", max_calls_24h: 3}}
+  dnc: [internal]
+  recording_disclosure: true
+  licensing: "Clinical triage must be done by licensed staff; scheduling staff follow written triage protocols and escalate red flags to nurse triage."
+  notes:
+    - "HIPAA Privacy Rule: appointment reminders are treatment communications, but disclose the minimum necessary; verify identity (two identifiers) before discussing PHI; leave voicemails with no diagnosis, treatment or lab details."
+    - "TCPA healthcare exemption for wireless: calls and texts must be free to the recipient, to the number given by the patient, limited to 1 per day and 3 per week, brief, and must offer a simple opt-out (47 CFR 64.1200(a)(9)); marketing or billing content falls outside it."
+    - Care-gap outreach that promotes a paid service is marketing: it needs written consent and is not covered by the healthcare exemption.
+    - "Honor opt-outs on every channel (FCC 26-67 revocation rules, effective Nov 25 2026); never use a recording that stores PHI outside the covered entity or its BAA vendors."
+ivr:
+  template: inbound_service
+  greeting: "Thank you for calling. This call may be recorded. If this is a medical emergency, hang up and dial 911."
+  menu: [{digit: "1", label: Schedule or change an appointment, queue: HLTH_SCHED}, {digit: "2", label: Nurse line, queue: HLTH_NURSE}, {digit: "3", label: Billing, queue: HLTH_BILL}, {digit: "4", label: Prescription refill, queue: HLTH_RX}]
+  queues:
+    - {name: HLTH_SCHED, skills: [scheduler], sla: {answer_pct: 85, within_sec: 30}, overflow: callback}
+    - {name: HLTH_NURSE, skills: [rn_triage], sla: {answer_pct: 90, within_sec: 60}, overflow: voicemail}
+    - {name: HLTH_BILL, skills: [billing], sla: {answer_pct: 75, within_sec: 90}, overflow: callback}
+    - {name: HLTH_RX, skills: [refill], sla: {answer_pct: 75, within_sec: 90}, overflow: voicemail}
+qa_scorecard:
+  - {item: "Two-identifier verification before disclosing any PHI", weight: 20, critical: true}
+  - {item: "Emergency symptoms recognised and escalated per protocol", weight: 20, critical: true}
+  - {item: "Correct visit type, provider, location and duration booked", weight: 20}
+  - {item: "Appointment details, prep instructions and cancellation policy read back", weight: 15}
+  - {item: "Insurance and referral requirements confirmed", weight: 10}
+  - {item: "Voicemail contained no PHI", weight: 5, critical: true}
+  - {item: "Empathy, clear language, no jargon", weight: 10}
+crm_pipeline: [Reminder queued, Reminder sent, Confirmed, Rescheduled, Cancelled, No-show, Recovery outreach, Rebooked, Seen]
+kpis:
+  contact_rate: [0.3, 0.6]
+  confirmation_rate: [0.6, 0.85]
+  no_show_rate: [0.05, 0.2]
+  abandon_rate: [0.03, 0.1]
+  schedule_fill_rate: [0.8, 0.95]
+lead_sources:
+  - {type: EHR schedule feed, cost: "$0", quality: high}
+  - {type: population-health care-gap lists, cost: "$0-$0.50 per record", quality: mid}
+  - {type: EHR recall lists, cost: "$0", quality: low-mid}
+generator:
+  fields:
+    appt_type: {type: choice, values: [annual_physical, follow_up, new_patient, specialist_referral, imaging, lab_draw, telehealth, dental_cleaning], weights: [20, 28, 8, 12, 8, 10, 8, 6]}
+    insurance: {type: choice, values: [commercial, medicare, medicaid, self_pay, tricare], weights: [48, 24, 18, 7, 3]}
+    patient_age: {type: int, min: 2, max: 92}
+    last_visit_days: {type: int, min: 3, max: 900}
+    no_show_history: {type: choice, values: [0, 1, 2, 3], weights: [72, 17, 8, 3]}
+    days_to_appt: {type: choice, values: [1, 2, 3, 7, 14, 30], weights: [20, 20, 15, 20, 15, 10]}
+    preferred_channel: {type: choice, values: [voice, text, portal, email], weights: [40, 35, 15, 10]}
+    language: {type: choice, values: [English, Spanish, Mandarin, Other], weights: [80, 14, 2, 4]}
+    care_gap: {type: choice, values: [none, mammogram, colonoscopy, a1c_test, flu_shot, annual_wellness], weights: [30, 12, 8, 14, 20, 16]}
+    transport_barrier: {type: bool, p: 0.07}
+components:
+  dialer_modes: [RATIO (low) for reminders, MANUAL / preview for no-show recovery, inbound scheduling queue]
+  inbound: skills IVR (scheduler, nurse, billing, refill), language routing, virtual hold callback, waitlist fill
+  compliance: HIPAA minimum-necessary prompts, TCPA healthcare frequency governor (1/day, 3/week), PHI-free voicemail scripting, BAA-scoped recording
+  speech_qa: identity verification and PHI-in-voicemail detection (critical), red-flag symptom escalation
+  crm: patient outreach ledger with confirm / reschedule outcomes, no-show recovery pipeline
+  balancer_objective: appointment
+sources:
+  - https://www.hhs.gov/hipaa/for-professionals/privacy/guidance/minimum-necessary-requirement/index.html
+  - https://www.ecfr.gov/current/title-47/chapter-I/subchapter-B/part-64/subpart-L/section-64.1200

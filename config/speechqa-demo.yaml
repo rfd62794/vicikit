@@ -1,0 +1,19 @@
+# Speech QA demo: the mock dialer + the speechqa platform module (all synthetic, localhost).
+#   export VICI_MOCK_USER=6666 VICI_MOCK_PASS=1234
+#   vici -c config/speechqa-demo.yaml speechqa seed-demo --days 7        # Piper TTS calls -> faster-whisper -> scorecards
+#   vici -c config/speechqa-demo.yaml speechqa report
+#   python -m vicikit.dashboard.demo --modules speechqa --platform-state state/speechqa-demo/platform   # browse /m/speechqa
+client: speechqa-demo
+server:
+  base_url: http://127.0.0.1:8099
+backend: api
+credentials: {user_env: VICI_MOCK_USER, pass_env: VICI_MOCK_PASS}
+defaults: {campaign_id: TESTCAMP, list_id: "101", state_dir: state/speechqa-demo}
+platform:
+  timezone: America/New_York
+modules:
+  speechqa:
+    engine: auto            # auto = faster-whisper when installed, else error on live files; script = replay ground truth (tests)
+    model: base.en          # small.en for better accuracy at ~3x the CPU
+    threads: 4
+    # form: /path/to/my-scorecard.yaml

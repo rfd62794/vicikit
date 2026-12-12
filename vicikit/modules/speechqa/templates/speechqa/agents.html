@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% from "speechqa/_macros.html" import style, score, pct %}
+{% block title %}Agents · Speech QA{% endblock %}
+{% block body %}
+{{ style() }}
+<div class="page-head"><h1>Agent QA leaderboard</h1><div class="muted small">Every call scored, so these are population numbers, not a 2% sample.</div></div>
+<section class="card"><table><thead><tr><th>#</th><th>Agent</th><th>Team</th><th>Persona</th><th class="num">Calls</th><th class="num">Avg score</th><th>Trend</th><th class="num">Pass rate</th><th class="num">Auto-fails</th><th class="num">Critical flags</th><th class="num">Open coaching</th></tr></thead><tbody>
+{% for a in rows %}<tr><td>{{ loop.index }}</td><td><a href="{{ url_for('speechqa.agent', agent=a.agent) }}"><b>{{ a.agent }}</b></a></td><td>{{ a.team }}</td><td>{{ a.persona }}</td><td class="num">{{ a.calls }}</td><td class="num">{{ score(a.avg_score) }}</td><td>{{ a.spark }}</td><td class="num">{{ pct(a.pass_rate) }}</td><td class="num">{{ a.auto_fails or '' }}</td><td class="num">{{ a.critical_flags or '' }}</td><td class="num">{{ a.open_coaching or '' }}</td></tr>{% endfor %}
+</tbody></table></section>
+{% endblock %}

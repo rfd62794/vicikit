@@ -1,0 +1,54 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vicikit"
+version = "0.5.0"
+description = "Backend-agnostic VICIdial automation framework (Non-Agent/Agent API + Selenium admin UI)"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.9"
+authors = [{ name = "Robert Dugger" }]
+dependencies = [
+  "requests>=2.28",
+  "PyYAML>=6.0",
+  "click>=8.0",
+  "tzdata; sys_platform == 'win32'",   # Windows has no system tz database for zoneinfo
+]
+
+[project.optional-dependencies]
+selenium = ["selenium>=4.10"]
+dashboard = ["flask>=2.2"]
+mock = ["flask>=2.2"]
+analytics = ["pyarrow>=14", "pymysql>=1.1", "duckdb>=1.0"]
+mcp = ["mcp>=2.0", "uvicorn>=0.30"]
+speechqa = ["numpy>=1.26"]                       # tone TTS + audio math; the fast tests need only this
+speechqa-models = ["numpy>=1.26", "faster-whisper>=1.0", "piper-tts>=1.2"]   # real local STT/TTS round trip (optional)
+test = ["pytest>=7", "flask>=2.2", "selenium>=4.10", "pyarrow>=14", "pymysql>=1.1", "duckdb>=1.0", "mcp>=2.0",
+        "uvicorn>=0.30", "numpy>=1.26"]
+
+[project.scripts]
+vici = "vicikit.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["vicikit*"]
+
+[tool.setuptools.package-data]
+vicikit = ["web/profiles/*.yaml", "industries/presets/*.yaml", "dashboard/templates/*.html", "dashboard/static/*", "modules/*/templates/*/*.html", "modules/*/static/*", "modules/*/forms/*.yaml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["selenium: drives a real headless Chrome against the mock server",
+           "live: opt-in tests against a live VICIdial lab (VICI_LIVE=1)",
+           "dashboard: dashboard web app tests",
+           "analytics: analytics store, collectors, queries",
+           "model: list model, backtest, balancer v2",
+           "admin: core admin service, users/groups, logins routing",
+           "mcp: MCP server tools",
+           "platform: platform core (modules, events, warehouse)",
+           "industries: industry presets and synthetic lead generators",
+           "compliance: compliance control plane module",
+           "crm: built-in CRM module",
+           "inbound: inbound call-center module (mapper, store, stats, web, sim)",
+           "speechqa: speech analytics / QA coaching module"]

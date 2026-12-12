@@ -1,0 +1,116 @@
+name: auto_home_insurance
+title: Auto and home (P&C) insurance
+vertical: insurance
+summary: >-
+  Personal lines agencies and captives quoting auto, home and bundles. Speed-to-lead on real-time
+  comparison-site leads decides most sales (leads are shared with several agencies); renewals and
+  cross-sell to existing policyholders are the warm side.
+direction: {outbound: 0.65, inbound: 0.35}
+lab: {slot: 2, campaign_id: IPNC}
+campaign:
+  campaign_name: IND Auto and home insurance
+  dial_method: ADAPT_TAPERED
+  auto_dial_level: 2.2
+  max_drop_pct: 2.5
+  target_wait_sec: 8
+  hopper_level: 150
+  lead_order: DOWN COUNT
+  dial_timeout: 24
+  local_call_time: 9am-9pm
+  amd: true
+  recording: ALLCALLS
+  dial_statuses: [NEW, NA, B, A, AA, DROP, CALLBK, QUOTED]
+statuses:
+  - {status: SALE, name: Bound policy, stage: conversion, human_answered: true, sale: true, customer_contact: true, completed: true}
+  - {status: QUOTED, name: Quoted - follow up, stage: qualify, human_answered: true, customer_contact: true, scheduled_callback: true}
+  - {status: BUNDLE, name: Bound bundle (auto+home), stage: conversion, human_answered: true, sale: true, customer_contact: true, completed: true}
+  - {status: PRICE, name: Price too high, stage: contact, human_answered: true, customer_contact: true, not_interested: true, completed: true}
+  - {status: BOUGHT, name: Already bought elsewhere, stage: contact, human_answered: true, customer_contact: true, not_interested: true, completed: true}
+  - {status: NQDRV, name: Not qualified - driving record, stage: none, human_answered: true, customer_contact: true, unworkable: true, completed: true}
+  - {status: WN, name: Wrong number, stage: bad_data, human_answered: true, unworkable: true, completed: true}
+funnel:
+  objective: sale
+  contact: [SALE, BUNDLE, QUOTED, PRICE, BOUGHT, NQDRV, NI, CALLBK]
+  qualify: [QUOTED, SALE, BUNDLE]
+  conversion: [SALE, BUNDLE]
+cadence:
+  speed_to_lead_sec: 30
+  max_attempts: 8
+  max_attempts_per_day: 3
+  retry_minutes: {NA: 60, B: 10, A: 180, AA: 180, DROP: 20, QUOTED: 2880}
+  schedule: "day 0: instant, +5 min, +1 h, evening; days 1-2 x2; day 7 and day 25 (pre-renewal) x1"
+  recycle: {after_days: 30, to_tier: aged, resets: 1}
+  callbacks: quoted prospects re-called 30 days before their current policy renewal date
+  lead_scoring: "renewal date proximity, homeowner + multi-car bundle, credit tier, clean record"
+lists:
+  - {tier: realtime, list_type: WEB_FRESH, name: Real-time comparison leads, source: comparison_site, share: 0.4, rank: [55, 95], age_days: [0, 0], consent_rate: 0.98, consent_type: pewc, cost_usd: [3, 27], mobile_rate: 0.85,
+     sim: {human: 0.42, machine: 0.25, busy: 0.03, disconnected: 0.03, conversion: 0.08, dnc: 0.01, callback_interest: 0.1}}
+  - {tier: renewal, list_type: CUSTOMER_WINBACK, name: Renewals / cross-sell book, source: agency_book, share: 0.2, rank: [60, 90], age_days: [0, 60], consent_rate: 1.0, consent_type: ebr, cost_usd: [0, 0], mobile_rate: 0.7,
+     sim: {human: 0.5, machine: 0.25, busy: 0.03, disconnected: 0.01, conversion: 0.15, dnc: 0.01, callback_interest: 0.15}}
+  - {tier: transfer, list_type: LIVE_TRANSFER, name: Live transfers / inbound calls, source: pay_per_call, share: 0.1, rank: [80, 99], age_days: [0, 0], consent_rate: 1.0, consent_type: inbound_initiated, cost_usd: [18, 70], mobile_rate: 0.85,
+     sim: {human: 0.85, machine: 0.05, busy: 0.02, disconnected: 0.0, conversion: 0.22, dnc: 0.0, callback_interest: 0.1}}
+  - {tier: aged, list_type: AGED_90, name: Aged quotes 30-180d, source: aged_lead_store, share: 0.3, rank: [10, 50], age_days: [30, 180], consent_rate: 0.85, consent_type: pewc, cost_usd: [0.5, 3], mobile_rate: 0.85,
+     sim: {human: 0.22, machine: 0.32, busy: 0.05, disconnected: 0.1, conversion: 0.025, dnc: 0.05, callback_interest: 0.05}}
+compliance:
+  ruleset: tcpa_telemarketing
+  consent: [pewc, ebr, inbound_initiated]
+  calling_hours: {start: "08:00", end: "21:00"}
+  state_overrides: {FL: {end: "20:00", max_calls_24h: 3}, OK: {end: "20:00", max_calls_24h: 3}}
+  dnc: [national, state, internal]
+  recording_disclosure: true
+  licensing: "P&C license in the insured's state; carrier appointments; some states require producer disclosure of compensation."
+  notes:
+    - Established business relationship (policyholders) covers DNC-registered landlines for telemarketing for 18 months after the last transaction, but not autodialed calls to cell phones without consent.
+    - Comparison-site leads are typically sold to several agencies; speed to lead is the main lever.
+ivr:
+  template: inbound_sales_service
+  greeting: "Thanks for calling. This call may be recorded."
+  menu: [{digit: "1", label: New quote, queue: PNC_SALES}, {digit: "2", label: Claims, queue: PNC_CLAIMS}, {digit: "3", label: Billing and changes, queue: PNC_SERVICE}]
+  queues:
+    - {name: PNC_SALES, skills: [pnc_license], sla: {answer_pct: 80, within_sec: 20}, overflow: callback}
+    - {name: PNC_CLAIMS, skills: [claims_fnol], sla: {answer_pct: 90, within_sec: 30}, overflow: priority}
+    - {name: PNC_SERVICE, skills: [service], sla: {answer_pct: 80, within_sec: 60}, overflow: voicemail}
+qa_scorecard:
+  - {item: "Greeting, recording notice and license disclosure", weight: 10, critical: true}
+  - {item: "Collected drivers, vehicles, prior insurance and claims accurately", weight: 20}
+  - {item: "Explained coverages and limits, not just price", weight: 15}
+  - {item: "Offered bundle / multi-policy discount", weight: 10}
+  - {item: "No guarantee of rates before underwriting", weight: 15, critical: true}
+  - {item: "E-signature / payment captured with read-back", weight: 15}
+  - {item: "Handled objections and set follow-up date", weight: 10}
+  - {item: "Professional tone", weight: 5}
+crm_pipeline: [New lead, Contacted, Quoted, Bound, Issued, Renewal due, Renewed, Lost]
+kpis:
+  contact_rate: [0.2, 0.4]
+  quote_rate: [0.5, 0.7]
+  close_rate_per_quote: [0.1, 0.25]
+  aht_sec: [600, 1200]
+lead_sources:
+  - {type: real-time comparison leads (shared), cost: "$3-$27", quality: mid}
+  - {type: live transfers / inbound calls, cost: "$18-$70", quality: high}
+  - {type: agency book / renewals, cost: "owned", quality: high}
+  - {type: aged leads, cost: "$0.50-$3", quality: low}
+generator:
+  fields:
+    product: {type: choice, values: [auto, home, bundle, renters], weights: [55, 20, 18, 7]}
+    vehicles: {type: int, min: 1, max: 4}
+    drivers: {type: int, min: 1, max: 4}
+    current_carrier: {type: choice, values: [CarrierA, CarrierB, CarrierC, CarrierD, none], weights: [25, 22, 18, 25, 10]}
+    months_insured: {type: int, min: 0, max: 120}
+    incidents_3y: {type: choice, values: [0, 1, 2, 3], weights: [70, 20, 7, 3]}
+    homeowner: {type: bool, p: 0.62}
+    home_value_est: {type: lognormal, median: 340000, sigma: 0.5, min: 80000, max: 2500000, round: 1000}
+    home_value_usd: {type: expr, expr: "home_value_est * homeowner"}
+    renewal_in_days: {type: int, min: 1, max: 180}
+    credit_tier: {type: choice, values: [excellent, good, fair, poor], weights: [25, 40, 25, 10]}
+components:
+  dialer_modes: [ADAPT_TAPERED, RATIO]
+  inbound: sales / claims / service IVR with claims priority
+  compliance: PEWC for cell autodial, EBR window tracking for policyholders, state hours
+  speech_qa: scorecard on bound policies, rate-guarantee phrase detection
+  crm: quote-to-bind pipeline with renewal dates
+  balancer_objective: sale
+sources:
+  - https://insuranceagencytools.com/insurance-lead-companies/cost/
+  - https://www.ecfr.gov/current/title-16/chapter-I/subchapter-C/part-310/section-310.4
+  - https://clelandco.com/blog/speed-to-lead-statistics/

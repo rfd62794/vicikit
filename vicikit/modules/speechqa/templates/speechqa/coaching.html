@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "speechqa/_macros.html" import style %}
+{% block title %}Coaching · Speech QA{% endblock %}
+{% block body %}
+{{ style() }}
+<div class="page-head"><h1>Coaching queue</h1>
+<div class="muted small">Failed criteria roll up per agent (repeat failures raise priority). Close an item when the coaching session is done; the table then shows the criterion's pass rate before vs after.</div></div>
+<div class="sq-kpis sq-kpis4">
+<div class="sq-kpi"><span>Open</span><b>{{ summary.open }}</b></div><div class="sq-kpi"><span>Assigned</span><b>{{ summary.assigned }}</b></div>
+<div class="sq-kpi"><span>Done</span><b>{{ summary.done }}</b></div><div class="sq-kpi"><span>Completion</span><b>{{ '%.0f'|format(summary.completion*100) if summary.completion is not none else '—' }}%</b></div></div>
+<form method="get" class="sq-filter"><label>Status<select name="status">{% for k,v in [('','All'),('active','Active'),('open','Open'),('assigned','Assigned'),('done','Done')] %}<option value="{{ k }}" {{ 'selected' if k == status }}>{{ v }}</option>{% endfor %}</select></label><button class="btn btn-ghost btn-sm">Filter</button></form>
+{% for agent, its in by_agent.items() %}
+<section class="card"><div class="head-row"><h2><a href="{{ url_for('speechqa.agent', agent=agent) }}">{{ agent }}</a> <span class="muted small">{{ its[0].team }} · {{ its[0].persona }}</span></h2></div>
+<table class="compact"><thead><tr><th>Skill</th><th>Status</th><th class="num">Calls</th><th>Coaching tip</th><th>Impact after close</th>{% if is_admin %}<th></th>{% endif %}</tr></thead><tbody>
+{% for it in its %}<tr><td><b>{{ labels.get(it.criterion, it.criterion) }}</b></td><td><span class="sq-tag {{ it.status }}">{{ it.status }}</span>{% if it.coach %}<div class="muted small">{{ it.coach }}</div>{% endif %}</td><td class="num">{{ it.calls }}</td><td class="small">{{ it.tip }}{% if it.note %}<div class="muted">“{{ it.note }}”</div>{% endif %}</td>
+<td class="small">{% if it.impact and it.impact.after is not none and it.impact.before is not none %}{{ '%.0f'|format(it.impact.before*100) }}% → <b>{{ '%.0f'|format(it.impact.after*100) }}%</b> <span class="muted">({{ it.impact.n_after|int }} calls)</span>{% elif it.status == 'done' %}<span class="muted">no calls since</span>{% endif %}</td>
+{% if is_admin %}<td><form method="post" action="{{ url_for('speechqa.coaching_update', item_id=it.id) }}" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+{% if it.status == 'open' %}<input type="hidden" name="status" value="assigned"><input type="hidden" name="coach" value="{{ user }}"><button class="btn btn-ghost btn-xs">Assign to me</button>{% elif it.status == 'assigned' %}<input type="hidden" name="status" value="done"><button class="btn btn-primary btn-xs">Mark done</button>{% endif %}</form></td>{% endif %}</tr>{% endfor %}
+</tbody></table></section>
+{% else %}<section class="card muted">No coaching items{% if status %} with that status{% endif %}.</section>{% endfor %}
+{% endblock %}

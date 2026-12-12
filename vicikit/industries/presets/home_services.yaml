@@ -1,0 +1,114 @@
+name: home_services
+title: Home services (HVAC, roofing, plumbing, windows)
+vertical: home_services
+summary: >-
+  Local contractors booking service calls, replacement estimates and maintenance-plan renewals. Mostly
+  inbound (search, pay-per-call, marketplace leads) with outbound speed-to-lead on marketplace leads,
+  storm-response and membership renewal campaigns. Conversion is a booked estimate or service visit.
+direction: {outbound: 0.45, inbound: 0.55}
+lab: {slot: 4, campaign_id: IHOME}
+campaign:
+  campaign_name: IND Home services
+  dial_method: RATIO
+  auto_dial_level: 1.8
+  max_drop_pct: 2.0
+  target_wait_sec: 12
+  hopper_level: 80
+  lead_order: DOWN COUNT
+  dial_timeout: 24
+  local_call_time: 9am-9pm
+  amd: true
+  recording: ALLCALLS
+  dial_statuses: [NEW, NA, B, A, AA, CALLBK, ESTFU]
+statuses:
+  - {status: APPT, name: Estimate / service booked, stage: conversion, human_answered: true, customer_contact: true, completed: true}
+  - {status: SALE, name: Job sold on call, stage: conversion, human_answered: true, sale: true, customer_contact: true, completed: true}
+  - {status: MEMBER, name: Maintenance plan renewed, stage: conversion, human_answered: true, sale: true, customer_contact: true, completed: true}
+  - {status: ESTFU, name: Estimate given - follow up, stage: qualify, human_answered: true, customer_contact: true, scheduled_callback: true}
+  - {status: OOA, name: Out of service area, stage: none, human_answered: true, customer_contact: true, unworkable: true, completed: true}
+  - {status: HIRED, name: Hired another contractor, stage: contact, human_answered: true, customer_contact: true, not_interested: true, completed: true}
+  - {status: PRICE, name: Price shopping only, stage: contact, human_answered: true, customer_contact: true, not_interested: true, completed: true}
+funnel:
+  objective: appointment
+  contact: [APPT, SALE, MEMBER, ESTFU, OOA, HIRED, PRICE, NI, CALLBK]
+  qualify: [ESTFU, APPT, SALE]
+  conversion: [APPT, SALE, MEMBER]
+cadence:
+  speed_to_lead_sec: 60
+  max_attempts: 6
+  max_attempts_per_day: 3
+  retry_minutes: {NA: 60, B: 10, A: 120, AA: 120, ESTFU: 2880}
+  schedule: "marketplace leads: instant, +5 min, +1 h, evening; then daily x3. Unsold estimates: day 2, 7, 21. Memberships: 30/14/3 days before expiry"
+  recycle: {after_days: 60, to_tier: past_customers, resets: 1}
+  callbacks: "emergency (no heat / leak) routed to dispatcher queue immediately"
+  lead_scoring: "emergency > replacement > repair > maintenance; system age > 12 years; owner; in service area"
+lists:
+  - {tier: marketplace, list_type: WEB_SHARED, name: Marketplace leads (shared 3-8), source: home_marketplace, share: 0.35, rank: [45, 85], age_days: [0, 1], consent_rate: 0.97, consent_type: pewc, cost_usd: [25, 150], mobile_rate: 0.85,
+     sim: {human: 0.45, machine: 0.25, busy: 0.03, disconnected: 0.02, conversion: 0.18, dnc: 0.01, callback_interest: 0.12}}
+  - {tier: ppc_call, list_type: INBOUND_CALL, name: Pay-per-call / search callbacks, source: search_ppc, share: 0.2, rank: [70, 99], age_days: [0, 0], consent_rate: 1.0, consent_type: inbound_initiated, cost_usd: [40, 120], mobile_rate: 0.85,
+     sim: {human: 0.75, machine: 0.12, busy: 0.02, disconnected: 0.0, conversion: 0.4, dnc: 0.0, callback_interest: 0.1}}
+  - {tier: past_customers, list_type: CUSTOMER_WINBACK, name: Past customers / memberships, source: customer_book, share: 0.3, rank: [55, 90], age_days: [30, 720], consent_rate: 1.0, consent_type: ebr, cost_usd: [0, 0], mobile_rate: 0.7,
+     sim: {human: 0.45, machine: 0.3, busy: 0.03, disconnected: 0.03, conversion: 0.2, dnc: 0.01, callback_interest: 0.1}}
+  - {tier: storm, list_type: COLD_PURCHASED, name: Storm-area homeowner data (landline / consented only), source: data_list, share: 0.15, rank: [5, 35], age_days: [0, 30], consent_rate: 0.3, consent_type: pewc, cost_usd: [0.05, 0.3], mobile_rate: 0.3, dnc_rate: 0.12,
+     sim: {human: 0.2, machine: 0.3, busy: 0.05, disconnected: 0.15, conversion: 0.03, dnc: 0.08, callback_interest: 0.04}}
+compliance:
+  ruleset: tcpa_telemarketing
+  consent: [pewc, ebr, inbound_initiated, none_required_landline]
+  calling_hours: {start: "09:00", end: "20:00"}
+  state_overrides: {FL: {end: "20:00", max_calls_24h: 3}, OK: {end: "20:00", max_calls_24h: 3}}
+  dnc: [national, state, internal]
+  recording_disclosure: true
+  licensing: "Contractor license per trade/state; some states regulate home-solicitation sales (3-day cancellation)."
+  notes:
+    - Data-list (cold) records without consent may only be called manually and only if not on DNC; never autodial cell phones without consent.
+    - Storm-chasing rules - several states restrict post-disaster solicitation of roofing work.
+ivr:
+  template: service_dispatch
+  greeting: "Thanks for calling. If this is an emergency like no heat or an active leak, press 1."
+  menu: [{digit: "1", label: Emergency, queue: HS_EMERG}, {digit: "2", label: Schedule service or estimate, queue: HS_BOOK}, {digit: "3", label: Membership and billing, queue: HS_ACCT}]
+  queues:
+    - {name: HS_EMERG, skills: [dispatcher], sla: {answer_pct: 90, within_sec: 15}, overflow: on_call_pager}
+    - {name: HS_BOOK, skills: [csr_booking], sla: {answer_pct: 80, within_sec: 20}, overflow: callback}
+    - {name: HS_ACCT, skills: [csr], sla: {answer_pct: 80, within_sec: 60}, overflow: voicemail}
+qa_scorecard:
+  - {item: "Greeting and recording notice", weight: 5, critical: true}
+  - {item: "Captured issue, system age, address in service area", weight: 20}
+  - {item: "Offered first available slot and confirmed arrival window", weight: 20}
+  - {item: "Quoted trip / diagnostic fee clearly", weight: 15, critical: true}
+  - {item: "Offered membership / maintenance plan", weight: 10}
+  - {item: "Booking ratio attempt - did not give up on price shoppers", weight: 15}
+  - {item: "Read-back of name, phone, address and appointment", weight: 10}
+  - {item: "Courtesy and ownership", weight: 5}
+crm_pipeline: [Lead, Contacted, Booked, Technician dispatched, Estimate given, Sold, Completed, Membership]
+kpis:
+  booking_rate_inbound: [0.6, 0.85]
+  contact_rate_outbound: [0.3, 0.5]
+  estimate_close_rate: [0.3, 0.5]
+  aht_sec: [240, 480]
+  service_level: "80/20"
+lead_sources:
+  - {type: marketplace shared leads (Angi-style), cost: "$25-$150", quality: mid}
+  - {type: pay-per-call / search, cost: "$40-$120", quality: high}
+  - {type: past customers and memberships, cost: "owned", quality: high}
+  - {type: data lists (storm areas), cost: "$0.05-$0.30", quality: low}
+generator:
+  fields:
+    trade: {type: choice, values: [hvac, roofing, plumbing, windows, electrical], weights: [40, 22, 18, 12, 8]}
+    job_type: {type: choice, values: [emergency_repair, repair, replacement_estimate, maintenance], weights: [12, 33, 35, 20]}
+    system_age_years: {type: int, min: 0, max: 25}
+    homeowner: {type: bool, p: 0.88}
+    home_sqft: {type: lognormal, median: 1900, sigma: 0.35, min: 600, max: 6500, round: 50}
+    est_ticket_usd: {type: expr, expr: "8500 if job_type == 'replacement_estimate' else (450 if job_type == 'emergency_repair' else (320 if job_type == 'repair' else 180))"}
+    member: {type: bool, p: 0.2, p_by_tier: {past_customers: 0.55}}
+    urgency: {type: expr, expr: "'high' if job_type == 'emergency_repair' else ('medium' if job_type != 'maintenance' else 'low')"}
+components:
+  dialer_modes: [inbound queues (primary), RATIO for marketplace speed-to-lead, MANUAL for estimate follow-up]
+  inbound: emergency-first IVR, booking and account queues, after-hours on-call overflow
+  compliance: consent check per list tier, manual-only for no-consent data, DNC
+  speech_qa: booking-rate and fee-disclosure scorecard on all inbound calls
+  crm: field-service pipeline (booked to completed), memberships
+  balancer_objective: appointment
+sources:
+  - https://handvetted.com/learn/home-service-lead-cost-benchmarks-by-trade
+  - https://getsourci.com/roofing-lead-cost
+  - https://prolicensed.com/what-leads-cost/hvac

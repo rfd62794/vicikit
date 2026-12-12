@@ -1,0 +1,38 @@
+{% extends "crm/_base.html" %}
+{% from "crm/_macros.html" import badge, stagebar, csrf with context %}
+{% block title %}CRM{% endblock %}
+{% block crm %}
+<div class="page-head row-between">
+  <div><h1>CRM overview</h1><div class="muted">Leads, callbacks and pipeline across {{ industries|length }} industry presets{% if industry %} · filtered to <b>{{ industry }}</b>{% endif %}</div></div>
+  <form method="get" class="rowform"><label>Industry
+    <select name="industry" data-autosubmit><option value="">All industries</option>
+    {% for i in industries %}{% if i.leads %}<option value="{{ i.name }}" {{ 'selected' if i.name == industry }}>{{ i.title }} ({{ i.leads }})</option>{% endif %}{% endfor %}
+    </select></label><noscript><button class="btn btn-sm">Go</button></noscript></form>
+</div>
+<div class="kpis">
+  <div class="kpi"><div class="kpi-l">Leads</div><div class="kpi-n">{{ '{:,}'.format(st.leads) }}</div>
+    <div class="kpi-s">{% for k, v in st.by_status.items() %}<span class="chip">{{ k }} {{ v }}</span>{% endfor %}</div></div>
+  <div class="kpi"><div class="kpi-l">Win rate</div><div class="kpi-n">{{ '%.1f'|format(st.win_rate * 100) }}<span>%</span></div>
+    <div class="kpi-s"><span class="chip">contact rate {{ '%.0f'|format(st.contact_rate * 100) }}%</span></div></div>
+  <div class="kpi"><div class="kpi-l">Callbacks</div><div class="kpi-n">{{ st.callbacks_pending }}<span> pending</span></div>
+    <div class="kpi-s"><span class="badge {{ 'bad' if st.callbacks_due else 'ok' }}">{{ st.callbacks_due }} due now</span></div></div>
+  <div class="kpi"><div class="kpi-l">Pipeline value</div><div class="kpi-n">${{ '{:,.0f}'.format(st.pipeline_value) }}</div>
+    <div class="kpi-s"><span class="chip">{% set sl = st.speed_to_lead_median_sec %}median speed-to-lead {% if sl is none %}—{% elif sl < 120 %}{{ sl|int }}s{% elif sl < 7200 %}{{ (sl/60)|round|int }} min{% else %}{{ (sl/3600)|round(1) }} h{% endif %}</span></div></div>
+</div>
+{% if not health.compliance_gated %}<div class="flash flash-info">No compliance pre-dial gate is installed in this platform, so CRM click-to-dial is <b>not</b> compliance-checked. Enable the <code>compliance</code> module for production use.</div>
+{% else %}<div class="flash flash-ok">Compliance pre-dial gate active ({{ health.predial_gate|join(', ') }}): every CRM dial and callback is checked before release. Blocked today: {{ st.dials_blocked_today }}, released: {{ st.dials_released_today }}.</div>{% endif %}
+<div class="grid2">
+  <div class="card"><div class="head-row"><h2>Work queue: next best leads</h2><a class="small" href="{{ url_for('crm.leads', status='open', sort='next') }}">all open →</a></div>
+    <div class="table-wrap"><table class="compact"><thead><tr><th>Lead</th><th>Industry</th><th>Stage</th><th class="num">Score</th><th class="num">Tries</th></tr></thead><tbody>
+    {% for q in queue %}<tr><td><a href="{{ url_for('crm.lead', lead_id=q.id) }}">{{ q.name }}</a> <span class="muted small">{{ q.phone }}</span></td>
+      <td>{{ q.industry }}</td><td>{{ q.stage }}</td><td class="num"><span class="score {{ 'hi' if q.score >= 70 else 'mid' if q.score >= 40 }}">{{ '%.0f'|format(q.score) }}</span></td><td class="num">{{ q.attempts }}</td></tr>
+    {% else %}<tr><td colspan="5" class="muted">Nothing due. Load synthetic leads from Import.</td></tr>{% endfor %}</tbody></table></div></div>
+  <div class="card"><div class="head-row"><h2>Callbacks due (next 4 h)</h2><a class="small" href="{{ url_for('crm.callbacks') }}">all →</a></div>
+    <div class="table-wrap"><table class="compact"><thead><tr><th>Due</th><th>Lead</th><th>Kind</th><th>Owner</th></tr></thead><tbody>
+    {% for c in due %}<tr><td class="nowrap {{ 'bad' if c.overdue }}">{{ c.due }}</td><td><a href="{{ url_for('crm.lead', lead_id=c.lead_id) }}">{{ c.name }}</a></td><td>{{ c.kind }}</td><td>{{ c.owner or '—' }}</td></tr>
+    {% else %}<tr><td colspan="4" class="muted">No callbacks due soon.</td></tr>{% endfor %}</tbody></table></div></div>
+</div>
+<div class="card"><h2>By industry</h2><div class="table-wrap"><table><thead><tr><th>Industry</th><th class="num">Leads</th><th class="num">Open</th><th class="num">Won</th><th class="num">Value</th><th></th></tr></thead><tbody>
+{% for r in st.by_industry %}<tr><td><a href="{{ url_for('crm.pipeline', industry=r.industry) }}">{{ r.industry }}</a></td><td class="num">{{ r.n }}</td><td class="num">{{ r.open_n }}</td><td class="num">{{ r.won }}</td><td class="num">${{ '{:,.0f}'.format(r.value) }}</td>
+<td><a class="small" href="{{ url_for('crm.leads', industry=r.industry) }}">leads</a></td></tr>{% else %}<tr><td colspan="6" class="muted">No leads yet.</td></tr>{% endfor %}</tbody></table></div></div>
+{% endblock %}

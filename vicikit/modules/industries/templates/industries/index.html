@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Industry presets{% endblock %}
+{% block body %}
+<div class="page-head row-between"><div><h1>Industry presets</h1>
+ <div class="muted small">{{ rows|length }} call-center verticals, each with dialer settings, lead-handling cadence, dispositions, compliance notes, QA scorecard, CRM pipeline and a synthetic lead generator. Synthetic data only (555-01xx numbers).</div></div>
+ <div><span class="badge ok">load into the simulator or lab: <code>vici industries load &lt;slot|name&gt; --apply</code></span></div></div>
+<section class="card"><div class="table-wrap"><table>
+ <thead><tr><th class="num">Slot</th><th>Industry</th><th>Campaign</th><th>Dial method</th><th>Objective</th><th>Compliance</th><th>Speed to lead</th><th>Max tries</th><th>Lead tiers</th><th class="num">Lab lists</th></tr></thead>
+ <tbody>{% for r in rows %}<tr>
+  <td class="num">{{ r.slot }}</td>
+  <td><a href="{{ url_for('industries.detail', name=r.name) }}"><b>{{ r.title }}</b></a><div class="muted small">{{ r.vertical }}</div></td>
+  <td><code>{{ r.campaign_id }}</code></td><td>{{ r.dial_method }}</td><td>{{ r.objective }}</td><td>{{ r.ruleset }}</td>
+  <td>{{ r.cadence.speed_to_lead_sec }} s</td><td>{{ r.cadence.max_attempts }}</td>
+  <td>{{ r.tiers|join(', ') }}</td><td class="num"><code>{{ r.lists.values()|list|first }}&ndash;{{ r.lists.values()|list|last }}</code></td></tr>{% endfor %}</tbody></table></div></section>
+{% endblock %}

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% import "compliance/_macros.html" as m %}
+{% block title %}Check a number{% endblock %}
+{% block body %}
+<div class="page-head"><h1>Pre-dial check</h1><div class="muted small">Dry run of the exact gate dialers call. Nothing is dialed or recorded. Use synthetic 555 numbers.</div></div>
+<section class="card"><form method="post" class="rowform">
+ <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+ <label>Phone<input name="phone" value="{{ form.phone or '' }}" placeholder="3055550123" required></label>
+ <label>Campaign<input name="campaign" value="{{ form.campaign or 'INSURE' }}"></label>
+ <label>Purpose<select name="purpose">{% for p in purposes %}<option {{ 'selected' if form.purpose==p }}>{{ p }}</option>{% endfor %}</select></label>
+ <label>Dial mode<select name="dial_mode">{% for p in modes %}<option {{ 'selected' if form.dial_mode==p }}>{{ p }}</option>{% endfor %}</select></label>
+ <label>Lead state<input name="lead_state" size="3" value="{{ form.lead_state or '' }}"></label>
+ <label>Line<select name="line_type"><option value="">unknown</option><option {{ 'selected' if form.line_type=='wireless' }}>wireless</option><option {{ 'selected' if form.line_type=='landline' }}>landline</option></select></label>
+ <label>Flow<select name="flow">{% for p in flows %}<option {{ 'selected' if form.flow==p }}>{{ p }}</option>{% endfor %}</select></label>
+ <label>At (UTC, optional)<input name="at" placeholder="2026-12-02T15:00" value="{{ form.at or '' }}"></label>
+ <button class="btn btn-primary">Check</button></form></section>
+{% if res %}
+<section class="card"><div class="row-between"><h2>{{ res.phone_masked }} · {% if res.allowed %}<span class="badge ok">ALLOWED</span>{% else %}<span class="badge bad">BLOCKED</span>{% endif %}
+  {% if res.mode == 'shadow' %}<span class="badge dry">shadow mode</span>{% endif %}</h2><div class="muted small">{{ res.rulepack }} · seller {{ res.seller }}</div></div>
+ <p>{% for r in res.reasons %}{{ m.reason(r) }} {% endfor %}{% for w in res.warnings %}<span class="badge dry">{{ w }}</span> {% endfor %}
+ {% if res.next_allowed_at %}<span class="muted">Next allowed: {{ res.next_allowed_at|c_when }}</span>{% endif %}</p>
+ <div class="table-wrap"><table><thead><tr><th>Check</th><th>Result</th><th>Detail</th></tr></thead><tbody>
+ {% for c in res.checks %}<tr><td>{{ c.check }}</td><td><span class="badge {{ {'pass':'ok','ok':'ok','exempt':'lock','fail':'bad','block':'bad','warn':'dry'}.get(c.result,'off') }}">{{ c.result }}</span></td><td class="small">{{ c.detail or '' }}</td></tr>{% endfor %}</tbody></table></div></section>
+{% endif %}
+{% endblock %}

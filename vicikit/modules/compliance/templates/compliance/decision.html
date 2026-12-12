@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% import "compliance/_macros.html" as m %}
+{% block title %}Decision #{{ r.id }}{% endblock %}
+{% block body %}
+<div class="page-head"><h1>Decision #{{ r.id }} · {{ r.phone|c_mask }}</h1><div class="muted small">{{ r.at }} · {{ r.campaign }} · {{ r.rulepack }} · <a href="{{ url_for('compliance.decisions') }}">back</a></div></div>
+<section class="card"><p>{% if r.allowed %}<span class="badge ok">allowed</span>{% else %}<span class="badge bad">blocked</span>{% endif %} {% for x in r.reasons %}{{ m.reason(x) }} {% endfor %}</p>
+<div class="table-wrap"><table><thead><tr><th>Check</th><th>Result</th><th>Detail</th></tr></thead><tbody>{% for c in r.checks %}<tr><td>{{ c.check }}</td><td>{{ c.result }}</td><td class="small">{{ c.detail or '' }}</td></tr>{% endfor %}</tbody></table></div>
+<p class="muted small">prev <code>{{ r.prev_hash[:24] }}…</code> → this <code>{{ r.hash[:24] }}…</code></p></section>
+{% endblock %}
