@@ -69,10 +69,12 @@ def test_list_mix_never_undoes_a_step_down(drop):
     assert d.new < 2.5
 
 
-def test_projection_uses_the_rate_measured_at_the_current_level():
-    """A long-window figure earned at a higher level must not pin the level down once the floor is clean."""
-    d = decide(1.0, "RATIO", {}, G, drop_30d=1.9, drop_recent=0.0, answered_recent=200, wait_per_call=40)
-    assert d.new == 1.5
+def test_projection_uses_the_worse_of_the_two_windows():
+    """A clean rolling window must not let an increase run past what the long-window figure allows."""
+    d = decide(2.0, "RATIO", {}, G, drop_30d=2.49, drop_recent=0.0, answered_recent=500, wait_per_call=60)
+    assert d.new == 2.0
+    r = decide(2.0, "RATIO", {}, G, drop_30d=0.0, drop_recent=2.49, answered_recent=500, wait_per_call=60)
+    assert r.new == 2.0
 
 
 def test_rounding_an_increase_never_passes_the_projection_cap():
@@ -111,6 +113,36 @@ def test_off_grid_step_never_passes_the_projection_cap_or_the_limits(step):
             if d.new > cur:
                 assert drop * (d.new / cur) ** 3.0 < 4.75, (cur, drop, d.new)
                 assert d.new <= 3.335 and d.new <= cur + 0.5 + 1e-9, (cur, drop, d.new)
+
+
+@pytest.mark.parametrize("max_change", [0.01, 0.05, 0.1, 0.25, 0.5, 2.0])
+@pytest.mark.parametrize("step", [0.001, 0.05, 0.1, 0.123, 0.25, 0.333, 0.5, 1.0, 2.0])
+def test_over_the_ceiling_always_lowers_the_level(step, max_change):
+    cfg = {"step": step, "max_change": max_change}
+    for i in range(101, 401, 3):
+        cur = i / 100
+        for drop, ratio in ((3.0, 1.0), (9.0, 1.33)):
+            d = decide(cur, "RATIO", cfg, G, drop_30d=drop, wait_per_call=60, answer_ratio=ratio)
+            assert 1.0 <= d.new < cur, (cur, drop, d.new)
+    level = 4.0
+    for _ in range(5000):
+        level = decide(level, "RATIO", cfg, G, drop_30d=9.0, wait_per_call=60).new
+    assert level == 1.0
+
+
+@pytest.mark.parametrize("max_change", [0.01, 0.1, 0.25])
+@pytest.mark.parametrize("step", [0.1, 0.25, 0.333, 1.0])
+def test_max_change_does_not_limit_step_downs(step, max_change):
+    cfg = {"step": step, "max_change": max_change}
+    hard = decide(3.0, "RATIO", cfg, G, drop_30d=9.0, wait_per_call=60)
+    assert hard.new <= 2.5
+    soft = decide(3.0, "RATIO", cfg, G, drop_30d=2.6, wait_per_call=60)
+    assert soft.new <= 3.0 - step + 1e-9
+
+
+def test_over_the_ceiling_at_the_minimum_holds_there():
+    assert decide(1.0, "RATIO", {}, G, drop_30d=9.0).new == 1.0
+    assert decide(1.5, "RATIO", {"step": 1.0}, {**G, "min_dial_level": 1.5}, drop_30d=9.0).new == 1.5
 
 
 def test_no_drop_data_never_increases():

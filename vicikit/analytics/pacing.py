@@ -8,22 +8,23 @@ Rules, in priority order (the drop ceiling always wins):
    It reads two figures: the long-window (30-day, regulatory) rate and a
    rolling-window estimate of what the floor is doing now (the recent-hours
    rate, trusted once it has ``min_answered`` answered calls).
-     * either figure >= ceiling       -> step down by ``max_change`` (hard)
+     * either figure >= ceiling       -> step down by 0.5 (hard)
      * rolling >= soft target         -> step down by ``step``
      * long >= soft target            -> never increase; step down too unless
        the rolling window is trusted and under the soft target (then hold)
      * no drop data                   -> never increase
+   A drop-driven step down always lands on a lower step (down to the minimum)
+   and is not limited by ``max_change``.
 2. Agent wait. With drops under the soft target, move toward
    ``target_wait_sec`` (default 10 s average wait between calls per agent):
    wait well above target -> raise; wait below ``target_wait_sec - tolerance``
    -> lower (agents are saturated, the next answered call is likely a drop).
    The size of the move is proportional to log(wait / target), at most
-   ``max_change`` per step.
+   ``max_change`` per decision.
 3. Projection. An increase is refused if the projected drop rate at the new
    level, ``drop * (new/cur) ** drop_elasticity`` (default 2.5 - drops grow
    faster than linearly with lines per agent), would reach the soft target.
-   ``drop`` is the rolling estimate (measured at about the current level) and
-   the long-window figure only when there is no trusted rolling estimate.
+   ``drop`` is the worse of the long-window and rolling figures.
 4. List mix. The recommended lists' expected human-answer rate vs the
    campaign norm scales the result (more answers per dial -> fewer lines).
    It never raises a level that rule 1 lowers or holds.
@@ -48,6 +49,9 @@ PACING_DEFAULTS = {
 }
 
 
+CEILING_STEP = 0.5      # step down at/over the ceiling; max_change does not limit it
+
+
 @dataclass
 class PacingDecision:
     current: Optional[float]
@@ -67,6 +71,16 @@ class PacingDecision:
 
 def _round(x: float, step: float) -> float:
     return round(round(x / step) * step, 2)
+
+
+def _step_down(cur: float, target: float, step: float, lo: float, hi: float) -> float:
+    """The step at or under ``target``, always under ``cur`` unless ``cur`` is already at ``lo``."""
+    k = math.floor(target / step + 1e-9)
+    new = round(k * step, 2)
+    while new >= cur and new > lo:      # 2-decimal rounding of a fine step can land back on cur
+        k -= 1
+        new = round(k * step, 2)
+    return min(cur, hi, max(lo, new))
 
 
 def decide(cur: Optional[float], dial_method: str, cfg: Dict, guard: Dict, *, drop_30d: Optional[float],
@@ -104,17 +118,18 @@ def decide(cur: Optional[float], dial_method: str, cfg: Dict, guard: Dict, *, dr
         return dec
     step, mx = float(c["step"]), float(c["max_change"])
     new = cur
+    step_down = False
     if eff is None:
         dec.reasons.append("no drop-rate data -> no increase")
         allow_up = False
     elif eff >= ceiling:
-        new = cur - mx
-        dec.reasons.append(f"drop rate {eff:.2f}% is at/above the {ceiling:g}% ceiling -> step down {mx:g}")
-        allow_up = False
+        new = cur - CEILING_STEP
+        dec.reasons.append(f"drop rate {eff:.2f}% is at/above the {ceiling:g}% ceiling -> step down {CEILING_STEP:g}")
+        allow_up, step_down = False, True
     elif eff >= soft and (rolling is None or rolling >= soft):
         new = cur - step
         dec.reasons.append(f"drop rate {eff:.2f}% >= {soft:g}% (ceiling {ceiling:g}% - buffer) -> step down {step:g}")
-        allow_up = False
+        allow_up, step_down = False, True
     elif eff >= soft:
         dec.reasons.append(f"long-window drop rate {eff:.2f}% >= {soft:g}% but the rolling window is at "
                            f"{rolling:.2f}% -> hold")
@@ -122,7 +137,6 @@ def decide(cur: Optional[float], dial_method: str, cfg: Dict, guard: Dict, *, dr
     else:
         dec.reasons.append(f"drop rate {eff:.2f}% under the {soft:g}% target")
         allow_up = True
-    basis = rolling if rolling is not None else eff      # the rate to project an increase from
     if allow_up and wait_per_call is not None:
         tgt, tol = float(c["target_wait_sec"]), float(c["wait_tolerance_sec"])
         if wait_per_call > tgt + tol or wait_per_call < tgt - tol:
@@ -141,21 +155,24 @@ def decide(cur: Optional[float], dial_method: str, cfg: Dict, guard: Dict, *, dr
         dec.reasons.append(f"list mix answer rate x{answer_ratio:.2f}")
     if new > cur and not allow_up:
         new = cur
-    if new > cur and basis is not None and basis > 0:
-        proj = basis * (new / cur) ** float(c["drop_elasticity"])
+    if new > cur and eff is not None and eff > 0:
+        proj = eff * (new / cur) ** float(c["drop_elasticity"])
         if proj >= soft:
             # largest level whose projection stays under the soft target
-            cap = cur * (soft / basis) ** (1 / float(c["drop_elasticity"]))
+            cap = cur * (soft / eff) ** (1 / float(c["drop_elasticity"]))
             new = max(cur, min(new, cap - 1e-9))
             dec.reasons.append(f"projected drop {proj:.2f}% at the higher level would reach {soft:g}% -> capped")
+    if step_down:
+        dec.new = _step_down(cur, new, step, lo, hi)
+        return dec
     new = min(max(new, cur - mx), cur + mx)
     new = _round(min(max(new, lo), hi), step)
     if new > cur:                       # the limits on an increase must hold after clamping and rounding too
         if not allow_up:
             new = cur
         else:
-            cap = (cur * (soft / basis) ** (1 / float(c["drop_elasticity"]))
-                   if basis > 0 and cur > 0 else math.inf)
+            cap = (cur * (soft / eff) ** (1 / float(c["drop_elasticity"]))
+                   if eff > 0 and cur > 0 else math.inf)
             top = min(hi, max(lo, cur + mx))
             # Checked on the value that is returned: rounding (to the step, then to 2 decimals)
             # can land above a limit, so walk down the steps until it does not.
