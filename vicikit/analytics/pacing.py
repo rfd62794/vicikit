@@ -23,7 +23,8 @@ Rules, in priority order (the drop ceiling always wins):
 4. List mix. The recommended lists' expected human-answer rate vs the
    campaign norm scales the result (more answers per dial -> fewer lines).
 5. Clamp to [min, max] and the guardrails' min/max_dial_level, round to
-   ``step``.
+   ``step``. An increase is re-checked after this: clamping and rounding never
+   raise a level that rules 1 and 3 hold.
 
 For VICIdial's ADAPT_* methods (the dialer paces itself) the pacer instead
 recommends ``adaptive_dropped_percentage`` <= the soft target and
@@ -134,8 +135,13 @@ def decide(cur: Optional[float], dial_method: str, cfg: Dict, guard: Dict, *, dr
             dec.reasons.append(f"projected drop {proj:.2f}% at the higher level would reach {soft:g}% -> capped")
     new = min(max(new, cur - mx), cur + mx)
     new = _round(min(max(new, lo), hi), step)
-    if eff is not None and eff >= soft and new > cur:     # rounding must never undo a step down
-        new = cur
+    if new > cur:                       # the limits on an increase must hold after clamping and rounding too
+        if not allow_up:
+            new = cur
+        elif eff > 0 and cur > 0:
+            cap = cur * (soft / eff) ** (1 / float(c["drop_elasticity"]))
+            if new >= cap:              # round down, not to nearest: stay under the projection
+                new = max(cur, round(math.floor((cap - 1e-9) / step) * step, 2))
     dec.new = new
     return dec
 

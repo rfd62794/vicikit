@@ -54,6 +54,23 @@ def test_no_drop_data_never_increases():
     assert decide(2.0, "RATIO", {}, G, drop_30d=None, wait_per_call=60).new == 2.0
 
 
+@pytest.mark.parametrize("cur", [1.2, 1.13, 1.63, 2.4, 3.9])
+def test_no_drop_data_never_increases_off_the_step_grid(cur):
+    for wait in (None, 10.0, 600.0):
+        assert decide(cur, "RATIO", {}, G, drop_30d=None, wait_per_call=wait).new <= cur
+
+
+def test_no_drop_data_is_not_raised_to_the_minimum_level():
+    d = decide(1.0, "RATIO", {}, {**G, "min_dial_level": 2.0}, drop_30d=None, wait_per_call=60)
+    assert d.new == 1.0
+
+
+@pytest.mark.parametrize("cur,drop", [(2.0, 1.9), (1.2, 2.4), (2.4, 2.45)])
+def test_rounding_never_lifts_a_level_past_the_projection_cap(cur, drop):
+    d = decide(cur, "RATIO", {}, G, drop_30d=drop, wait_per_call=60)
+    assert d.new <= cur or drop * (d.new / cur) ** 2.5 < 2.5
+
+
 @pytest.mark.parametrize("drop", [0.5, 1.5, 2.4, 2.49, 2.5, 2.9, 3.0, 5.0])
 @pytest.mark.parametrize("wait", [0.0, 5.0, 10.0, 60.0, 300.0, None])
 def test_never_increases_at_or_over_soft_target(drop, wait):
