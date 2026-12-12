@@ -201,6 +201,59 @@ def test_api_fallback_source(store):
     assert store.query("SELECT SUM(dials) d FROM list_daily")[0]["d"] == 200
 
 
+class DayNA(FakeNA):
+    """``call_status_stats`` for one campaign: ``hourly`` is {hour: dials}, ``mix`` the day's status counts."""
+
+    def __init__(self, hourly, mix):
+        super().__init__()
+        self.hourly, self.mix = hourly, mix
+
+    def non_agent(self, fn, **kw):
+        if fn != "call_status_stats":
+            return ""
+        hourly = ",".join(f"{h:02d}-{self.hourly.get(h, 0)}" for h in range(24))
+        mix = ",".join(f"{s}-{n}" for s, n in self.mix.items())
+        return f"C|OUTBOUND|{sum(self.hourly.values())}|0|{hourly}|{mix}"
+
+
+def _api_rows(hourly, mix, since=datetime(2026, 11, 2), until=datetime(2026, 11, 3)):
+    return ApiSource(DayNA(hourly, mix), campaigns=["C"]).fetch(since, until)["list_hourly"]
+
+
+def test_api_apportioning_keeps_the_day_totals():
+    rows = _api_rows({h: 30 for h in range(8, 18)}, {"DROP": 4, "NI": 90, "SALE": 10, "AM": 7, "NA": 189})
+    assert [sum(r[k] for r in rows) for k in ("drops", "contacts", "sales", "am")] == [4, 100, 10, 7]
+
+
+@pytest.mark.parametrize("drops,contacts", [(4, 100), (1, 99), (7, 33), (0, 12), (25, 0)])
+def test_api_apportioning_never_understates_the_recent_drop_rate(drops, contacts):
+    hourly = {8: 3, 9: 41, 10: 1, 11: 30, 14: 17, 15: 2}
+    rows = _api_rows(hourly, {"DROP": drops, "NI": contacts, "NA": 500})
+    dials = sum(hourly.values())
+    for k in range(1, len(rows) + 1):               # every window that ends at the latest hour
+        last = rows[-k:]
+        share = sum(r["dials"] for r in last) / dials
+        assert sum(r["drops"] for r in last) >= drops * share - 1e-9
+        assert sum(r["contacts"] for r in last) <= contacts * share + 1e-9
+    assert all(r["drops"] >= 0 and r["contacts"] >= 0 for r in rows)
+
+
+def test_api_apportioning_keeps_totals_when_status_counts_and_hourly_dials_disagree():
+    for dials in (7, 70):                           # hourly breakdown under / over the status total
+        rows = _api_rows({10: dials, 11: dials}, {"DROP": 3, "NI": 20})
+        assert (sum(r["drops"] for r in rows), sum(r["contacts"] for r in rows)) == (3, 20)
+
+
+def test_api_incremental_collection_keeps_the_day_totals(store):
+    na = DayNA({h: 30 for h in range(8, 12)}, {"DROP": 2, "NI": 38})
+    c = Collector(store, ApiSource(na, campaigns=["C"]), lookback_hours=2)
+    c.collect(now=datetime(2026, 11, 2, 12), inventory=False)
+    na.hourly, na.mix = {h: 30 for h in range(8, 18)}, {"DROP": 3, "NI": 97}
+    c.collect(now=datetime(2026, 11, 2, 18), inventory=False)     # window starts at 10:00
+    tot = store.query("SELECT SUM(dials) d, SUM(drops) p, SUM(contacts) c FROM list_daily WHERE day=?", ("2026-11-02",))[0]
+    assert tot == {"d": 300, "p": 3, "c": 97}
+
+
 class _Cur:
     def __init__(self, grants):
         self.grants = grants

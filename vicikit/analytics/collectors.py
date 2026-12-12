@@ -10,9 +10,12 @@ Sources, best first (``analytics.source``: auto | db | api | synthetic):
              ``analytics.db.allow_write_user: true``.
   api        Non-Agent API fallback: call_status_stats (per campaign, hourly
              dial counts + daily status mix) and agent_stats_export (per agent,
-             queried per hour). Campaign-level only (list_id "*"), statuses
-             apportioned over the day's hours - good enough for trends, not
-             for per-list balancing.
+             queried per hour). Campaign-level only (list_id "*"), the day's
+             status counts apportioned over its hours by dials (see
+             ``_apportion``: day totals are exact, the latest hours never show
+             fewer drops than their share) - good enough for trends, not for
+             per-list balancing. Every hour of each day touched is rewritten,
+             including hours outside the requested window.
   synthetic  the generator (demo / tests).
 
 Every pull overlaps the previous one by ``lookback_hours`` (agent-log rows
@@ -174,6 +177,22 @@ class DbSource:
             self._conn = None
 
 
+def _apportion(total: int, weights: List[int], *, round_up: bool = False) -> List[int]:
+    """Split the integer ``total`` over ``weights`` (oldest first) so that the parts add up to ``total``.
+
+    The running sum is rounded from the latest entry backwards, so every run of latest entries gets its
+    proportional share rounded up (``round_up``) or down, never the other way. Rounding each entry on its
+    own would lose small counts altogether (4 drops over 10 equal hours would all round to 0).
+    """
+    whole = sum(weights)
+    out, seen, given = [0] * len(weights), 0, 0
+    for i in range(len(weights) - 1, -1, -1):
+        seen += weights[i]
+        upto = -(-total * seen // whole) if round_up else total * seen // whole
+        out[i], given = upto - given, upto
+    return out
+
+
 class ApiSource:
     """Non-Agent API fallback (campaign-level)."""
     name = "api"
@@ -212,20 +231,22 @@ class ApiSource:
                 hourly = {int(h): int(n) for h, n in (x.split("-") for x in p[4].split(",") if "-" in x)}
                 mix = {s: int(n) for s, n in (x.rsplit("-", 1) for x in (p[5].split(",") if len(p) > 5 else [])
                                               if "-" in x)}
-                total = sum(mix.values()) or 1
                 agg = {"contacts": 0, "am": 0, "drops": 0, "sales": 0}
-                for s, n in mix.items():
-                    c = self.statuses.classify(s)
+                for status, n in mix.items():
+                    c = self.statuses.classify(status)
                     agg["contacts"] += c["contact"] * n
                     agg["am"] += c["am"] * n
                     agg["drops"] += c["drop"] * n
                     agg["sales"] += c["sale"] * n
-                for h, n in hourly.items():
-                    t = day.replace(hour=h)
-                    if n and since <= t < until:
-                        share = n / total
-                        lrows.append({"hour": hour_key(t), "campaign_id": p[0], "list_id": "*", "dials": n,
-                                      **{k: round(v * share) for k, v in agg.items()}, "talk_sec": 0})
+                # The counts are for the whole day, so every hour is written, not only those in the window:
+                # an earlier pull's split of the older hours would not add up with this one.
+                hours = sorted(h for h, n in hourly.items() if n)
+                dials = [hourly[h] for h in hours]
+                # drops round up and contacts down, so the recent drop rate is never read low
+                parts = {k: _apportion(v, dials, round_up=k == "drops") for k, v in agg.items()}
+                for i, h in enumerate(hours):
+                    lrows.append({"hour": hour_key(day.replace(hour=h)), "campaign_id": p[0], "list_id": "*",
+                                  "dials": dials[i], **{k: v[i] for k, v in parts.items()}, "talk_sec": 0})
             day += timedelta(days=1)
         t = since.replace(minute=0, second=0, microsecond=0)
         while t < until:
