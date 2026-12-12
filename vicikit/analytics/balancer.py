@@ -81,6 +81,7 @@ class Recommendation:
     hour: int
     weekday: str
     objective: str
+    target: str = ""           # the one outcome the estimate breakdown is for (largest weight when objective=value)
     lists: List[ListScore] = field(default_factory=list)
     dial_level_now: Optional[float] = None
     dial_level_new: Optional[float] = None
@@ -102,7 +103,7 @@ class Recommendation:
 
     def to_dict(self) -> Dict[str, Any]:
         return {"campaign_id": self.campaign_id, "when": self.when, "hour": self.hour, "weekday": self.weekday,
-                "objective": self.objective, "model_version": self.model_version, "drop_pct": self.drop_pct,
+                "objective": self.objective, "target": self.target, "model_version": self.model_version, "drop_pct": self.drop_pct,
                 "dial_level_now": self.dial_level_now, "dial_level_new": self.dial_level_new,
                 "dial_reason": self.dial_reason, "notes": self.notes, "adaptive": self.adaptive,
                 "wait_per_call": self.wait_per_call,
@@ -171,7 +172,7 @@ class Balancer:
         c = campaign.campaign_id
         h, d, dom = when.hour, when.weekday(), when.day
         rec = Recommendation(campaign_id=c, when=when.strftime("%Y-%m-%d %H:00"), hour=h, weekday=DOW_NAMES[d],
-                             objective=cfg["objective"], dial_level_now=campaign.dial_level, drop_pct=drop_pct,
+                             objective=cfg["objective"], target=self.target(), dial_level_now=campaign.dial_level, drop_pct=drop_pct,
                              model_version=self.model.meta.get("version", ""))
         protected = set(self.g.get("protected_lists") or [])
         known = set(self.model.meta.get("lists") or [])
@@ -199,6 +200,12 @@ class Balancer:
                      f"x{m['hour_lift']:.2f} at {h:02d}:00 x{m['dow_lift']:.2f} on {DOW_NAMES[d]} "
                      f"x{m['dom_lift']:.2f} in the {bucket} ({m['evidence_dials']:,} recency-weighted dials in this "
                      f"list/hour/weekday slot, {m['list_dials']:,} on the list)")
+            if cfg["objective"] == "value":        # the factors below multiply to one target, not to the score
+                basis = (f"weighted value {s.score:.2f}/100 dials; {unit} alone: {100 * m['rate']:.2f}/100 dials = "
+                         f"list avg {100 * (m['list_rate'] or 0):.2f} x{m['hour_lift']:.2f} at {h:02d}:00 "
+                         f"x{m['dow_lift']:.2f} on {DOW_NAMES[d]} x{m['dom_lift']:.2f} in the {bucket} "
+                         f"({m['evidence_dials']:,} recency-weighted dials in this list/hour/weekday slot, "
+                         f"{m['list_dials']:,} on the list)")
             if f"{c}|{li.list_id}" in known:
                 s.factors = {"list_avg": round(100 * (m["list_rate"] or 0), 3), "hour": round(m["hour_lift"], 2),
                              "weekday": round(m["dow_lift"], 2), "day_of_month": round(m["dom_lift"], 2),

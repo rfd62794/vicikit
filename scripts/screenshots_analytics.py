@@ -1,6 +1,6 @@
 """Regenerate docs/screenshots/analytics/*.png: the analytics pages at desktop and phone width, demo mode only.
 
-    uv run --no-project python scripts/screenshots_analytics.py
+    uv run --no-project python scripts/screenshots_analytics.py [page-prefix ...]
 
 Synthetic data, mock dialer, a free localhost port; the server is stopped on exit. Prints any page
 that is wider than the screen (horizontal page scroll).
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import secrets
+import sys
 import tempfile
 import time
 
@@ -52,6 +53,8 @@ def main():
         time.sleep(0.5)
         for label, (width, height, mobile) in SIZES.items():
             for name, path in PAGES:
+                if sys.argv[1:] and not name.startswith(tuple(sys.argv[1:])):
+                    continue
                 capture(d, base + path, out / f"{name}-{label}.png", width, height, mobile)
     finally:
         d.quit()

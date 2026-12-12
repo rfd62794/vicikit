@@ -264,7 +264,7 @@ vici -c client.yaml report run --by list_type,hour --metrics dials,contact_rate,
 vici -c client.yaml analytics synth --days 180            # synthetic history for evaluation (never into a client DB)
 ```
 
-Dashboard pages (same login, campaign switcher in the header) are **Report builder** (any dimensions × metrics, compare to the previous period or prior year, click to drill down, private/shared saved views, CSV/Parquet export), **List performance**, **Agent performance**, **Heatmaps** and **Trends** (7/28-day rolling, weekly and monthly averages). The dimensions are campaign, list, list type (explicit map or regex on list name), agent, team, hour, weekday, day of month, day, week and month.
+Dashboard pages (same login, campaign switcher in the header) are **Report builder** (any dimensions × metrics, compare to the previous period or prior year, click to drill down, private/shared saved views, CSV/Parquet export), **List performance**, **Agent performance**, **Heatmaps** and **Trends** (rolling over the last 7/28 days with data, weekly and monthly averages). The dimensions are campaign, list, list type (explicit map or regex on list name), agent, team, hour, weekday, day of month, day, week and month.
 
 ### Balancer v2 + pacing (beta / preview)
 > **Beta.** Balancer v2 is a preview feature. Treat every recommendation as advice: use the preview then confirm flow (or a dry-run job), watch the first applied changes, and do not leave it unattended on a live floor until it has been validated against your own history.

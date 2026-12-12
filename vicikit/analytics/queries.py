@@ -211,7 +211,8 @@ def heatmap_rows(hm: Dict[str, Any]) -> List[Dict[str, Any]]:
 # ------------------------------------------------------------------ trend
 def trend(store: AnalyticsStore, metric: str = "contact_rate", since=None, until=None, campaigns=None,
           lists=None) -> Dict[str, Any]:
-    """Daily series + 7-day and 28-day rolling (volume-weighted for rates), weekly and monthly averages."""
+    """Daily series + rolling over the last 7 and 28 days with data (not calendar days; volume-weighted for
+    rates), weekly and monthly averages."""
     w, p = _filters(since, until, campaigns, lists)
     days = [derive_list(r) for r in store.query(f"""SELECT day, SUM(dials) dials, SUM(contacts) contacts, SUM(am) am,
         SUM(drops) drops, SUM(sales) sales, SUM(hours) hours FROM list_daily{w} GROUP BY day ORDER BY day""", p)]
@@ -250,7 +251,8 @@ AGENT_TREND_METRICS = ("conversion_rate", "sales_per_hour", "utilization", "sale
 
 def agent_trend(store: AnalyticsStore, metric: str = "conversion_rate", since=None, until=None, campaigns=None,
                 users=None, groups=None) -> Dict[str, Any]:
-    """``trend`` for agents: daily series + 7/28-day rolling (ratios from summed totals), weekly and monthly."""
+    """``trend`` for agents: daily series + rolling over 7/28 days with data (ratios from summed totals),
+    weekly and monthly."""
     w, p = _filters(since, until, campaigns, users=users, groups=groups)
     sums = ("calls", "contacts", "sales", "talk_sec", "wait_sec", "pause_sec", "dispo_sec", "dead_sec")
     days = [derive_agent(r) for r in store.query(

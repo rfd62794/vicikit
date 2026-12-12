@@ -20,7 +20,7 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="campaign" value="{{ r.campaign_id }}"><input type="hidden" name="at" value="{{ at }}">
       <button class="btn btn-primary btn-sm" {{ 'disabled' if n == 0 }}>{{ 'Preview ' ~ n ~ ' change(s)' if n else 'No changes needed' }}</button></form>{% endif %}</div></div>
   <div class="table-wrap"><table>
-    <thead><tr><th>List</th><th>Now</th><th>Recommend</th><th class="num">Weight</th><th class="num">{{ units[r.campaign_id]|capitalize }}/100 dials</th><th class="num">Conservative</th><th class="num">Contact %</th><th class="num">Dialable</th><th>Why</th></tr></thead>
+    <thead><tr><th>List</th><th>Now</th><th>Recommend</th><th class="num">Weight</th><th class="num">{{ 'Weighted value' if r.objective == 'value' else units[r.campaign_id]|capitalize }}/100 dials</th><th class="num">Conservative</th><th class="num">Contact %</th><th class="num">Dialable</th><th>Why</th></tr></thead>
     <tbody>{% for l in r.lists %}
       <tr class="{{ '' if l.recommend_active else 'dim' }}"><td><b>{{ l.list_id }}</b><div class="muted small">{{ l.name }}</div></td>
         <td>{% if l.active_now %}<span class="badge ok">on</span>{% else %}<span class="badge off">off</span>{% endif %}</td>
@@ -35,7 +35,7 @@
       <tbody>{% for l in r.lists %}{% set f = l.factors %}<tr><td><b>{{ l.list_id }}</b></td>
         {% if f %}<td class="num">{{ pct(f.list_avg) }}</td><td class="num">{{ pct(f.hour) }}</td><td class="num">{{ pct(f.weekday) }}</td><td class="num">{{ pct(f.day_of_month) }}</td><td class="num"><b>{{ pct(f.estimate) }}</b></td><td class="num">{{ pct(f.low) }} – {{ pct(f.high) }}</td><td class="num">{{ '{:,}'.format(f.slot_dials) }} / {{ '{:,}'.format(f.list_dials) }}</td>
         {% else %}<td colspan="7" class="muted">No history yet: the campaign average is used.</td>{% endif %}</tr>{% endfor %}</tbody></table></div>
-    <p class="muted small">{{ units[r.campaign_id]|capitalize }} per 100 dials. The range is an approximate 80% interval (±1.28 standard deviations) that counts the model's prior as extra dials, so it is a guide, not a guarantee. Ranking uses the low end. Dial counts are recency-weighted.</p>
+    <p class="muted small">{{ units[r.campaign_id]|capitalize }} per 100 dials{% if r.objective == 'value' %}: {{ units[r.campaign_id] }} only, not the weighted score that ranks the lists (the largest-weighted outcome){% endif %}. The range is an approximate 80% interval (±1.28 standard deviations) that counts the model's prior as extra dials, so it is a guide, not a guarantee. {% if r.objective != 'value' %}Ranking uses the low end.{% endif %} Dial counts are recency-weighted.</p>
   </details>
   {% set cv = calib.get(r.campaign_id) %}
   <details class="whypanel" open><summary>Predicted vs actual</summary>

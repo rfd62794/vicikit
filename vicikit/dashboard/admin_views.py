@@ -427,14 +427,13 @@ def register(app, *, svc, actor, preview, scoped_snapshot, campaign_filter, audi
             except VicidialError as e:
                 err = str(e)
         active = next((v for v in idx.get("versions", []) if v["version"] == idx.get("active")), None)
-        from ..analytics.balancer import OBJECTIVES, UNITS
+        from ..analytics.balancer import UNITS
         calib = {}
         if active and recs:
             bt = svc.models.backtest_for(active["version"])
             for r in recs:          # recs are already limited to the caller's campaigns
-                target = OBJECTIVES.get(r.objective, "appt")
-                calib[r.campaign_id] = calibration_view(bt, r.campaign_id, target)
-        units = {r.campaign_id: UNITS.get(OBJECTIVES.get(r.objective), "conversions") for r in recs}
+                calib[r.campaign_id] = calibration_view(bt, r.campaign_id, r.target)
+        units = {r.campaign_id: UNITS.get(r.target, "conversions") for r in recs}
         return render_template("balancer.html", calib=calib, units=units, recs=recs, model=model, err=err, active=active,
                                versions=list(reversed(idx.get("versions", [])))[:8], at=request.args.get("at", ""))
 
