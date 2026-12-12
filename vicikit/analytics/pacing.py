@@ -5,11 +5,13 @@ Rules, in priority order (the drop ceiling always wins):
 1. Hard ceiling. ``max_drop_pct`` (default 3.0, the FTC TSR / Ofcom abandoned-call
    limit, measured per campaign over 30 days) is never to be crossed. The pacer
    aims below it, at ``ceiling - drop_buffer_pct`` (default 3.0 - 0.5 = 2.5%).
-   It uses the *worse* of the 30-day rate and the recent-hours rate (when the
-   recent window has at least ``min_answered`` answered calls), so a bad hour
-   reacts at once instead of being averaged away.
-     * effective drop >= ceiling      -> step down by ``max_change`` (hard)
-     * effective drop >= soft target  -> step down by ``step``
+   It reads two figures: the long-window (30-day, regulatory) rate and a
+   rolling-window estimate of what the floor is doing now (the recent-hours
+   rate, trusted once it has ``min_answered`` answered calls).
+     * either figure >= ceiling       -> step down by ``max_change`` (hard)
+     * rolling >= soft target         -> step down by ``step``
+     * long >= soft target            -> never increase; step down too unless
+       the rolling window is trusted and under the soft target (then hold)
      * no drop data                   -> never increase
 2. Agent wait. With drops under the soft target, move toward
    ``target_wait_sec`` (default 10 s average wait between calls per agent):
@@ -20,8 +22,11 @@ Rules, in priority order (the drop ceiling always wins):
 3. Projection. An increase is refused if the projected drop rate at the new
    level, ``drop * (new/cur) ** drop_elasticity`` (default 2.5 - drops grow
    faster than linearly with lines per agent), would reach the soft target.
+   ``drop`` is the rolling estimate (measured at about the current level) and
+   the long-window figure only when there is no trusted rolling estimate.
 4. List mix. The recommended lists' expected human-answer rate vs the
    campaign norm scales the result (more answers per dial -> fewer lines).
+   It never raises a level that rule 1 lowers or holds.
 5. Clamp to [min, max] and the guardrails' min/max_dial_level, round to
    ``step``. An increase is re-checked after this: clamping and rounding never
    raise a level that rules 1 and 3 hold.
@@ -52,6 +57,8 @@ class PacingDecision:
     soft_target_pct: float = 2.5
     ceiling_pct: float = 3.0
     adaptive: Dict[str, Any] = field(default_factory=dict)     # ADAPT_* field recommendations
+    drop_long_pct: Optional[float] = None                      # long-window (regulatory) figure
+    drop_rolling_pct: Optional[float] = None                   # rolling estimate; None if too few calls
 
     @property
     def reason(self) -> str:
@@ -67,16 +74,17 @@ def decide(cur: Optional[float], dial_method: str, cfg: Dict, guard: Dict, *, dr
            answer_ratio: float = 1.0, adaptive_now: Optional[Dict] = None) -> PacingDecision:
     c = {**PACING_DEFAULTS, **(cfg or {})}
     ceiling = float(guard.get("max_drop_pct", 3.0))
-    soft = max(0.1, ceiling - float(c["drop_buffer_pct"]))
+    soft = max(0.1, ceiling - max(0.0, float(c["drop_buffer_pct"])))   # never aim above the ceiling
     if "target_drop_pct" in (cfg or {}):                 # v0.4 early config name
         soft = min(soft, float(cfg["target_drop_pct"]))
     lo = max(float(c["min"]), float(guard.get("min_dial_level", c["min"])))
     hi = min(float(c["max"]), float(guard.get("max_dial_level", c["max"])))
     dec = PacingDecision(current=cur, new=cur, ceiling_pct=ceiling, soft_target_pct=soft)
     method = (dial_method or "").upper()
-    drops = [d for d in (drop_30d, drop_recent if answered_recent >= c["min_answered"] else None) if d is not None]
+    rolling = drop_recent if answered_recent >= c["min_answered"] else None
+    drops = [d for d in (drop_30d, rolling) if d is not None]
     eff = max(drops) if drops else None
-    dec.effective_drop_pct = eff
+    dec.effective_drop_pct, dec.drop_long_pct, dec.drop_rolling_pct = eff, drop_30d, rolling
     if method in ("MANUAL", "INBOUND_MAN"):
         dec.new = None
         dec.reasons.append(f"dial method {dial_method}: dial level not used")
@@ -103,14 +111,19 @@ def decide(cur: Optional[float], dial_method: str, cfg: Dict, guard: Dict, *, dr
         new = cur - mx
         dec.reasons.append(f"drop rate {eff:.2f}% is at/above the {ceiling:g}% ceiling -> step down {mx:g}")
         allow_up = False
-    elif eff >= soft:
+    elif eff >= soft and (rolling is None or rolling >= soft):
         new = cur - step
         dec.reasons.append(f"drop rate {eff:.2f}% >= {soft:g}% (ceiling {ceiling:g}% - buffer) -> step down {step:g}")
+        allow_up = False
+    elif eff >= soft:
+        dec.reasons.append(f"long-window drop rate {eff:.2f}% >= {soft:g}% but the rolling window is at "
+                           f"{rolling:.2f}% -> hold")
         allow_up = False
     else:
         dec.reasons.append(f"drop rate {eff:.2f}% under the {soft:g}% target")
         allow_up = True
-    if eff is not None and eff < soft and wait_per_call is not None:
+    basis = rolling if rolling is not None else eff      # the rate to project an increase from
+    if allow_up and wait_per_call is not None:
         tgt, tol = float(c["target_wait_sec"]), float(c["wait_tolerance_sec"])
         if wait_per_call > tgt + tol or wait_per_call < tgt - tol:
             move = max(-mx, min(mx, 0.5 * math.log(max(wait_per_call, 0.5) / tgt) * cur))
@@ -121,16 +134,18 @@ def decide(cur: Optional[float], dial_method: str, cfg: Dict, guard: Dict, *, dr
             dec.reasons.append(f"agents wait {wait_per_call:.1f}s per call (target {tgt:g}s +/- {tol:g}) -> hold")
     elif wait_per_call is None:
         dec.reasons.append("no agent wait data")
+    if not allow_up:
+        answer_ratio = min(answer_ratio, 1.0)       # a richer list mix must not undo a step down
     if abs(answer_ratio - 1.0) > 0.02:
         new = new * answer_ratio
         dec.reasons.append(f"list mix answer rate x{answer_ratio:.2f}")
     if new > cur and not allow_up:
         new = cur
-    if new > cur and eff is not None and eff > 0:
-        proj = eff * (new / cur) ** float(c["drop_elasticity"])
+    if new > cur and basis is not None and basis > 0:
+        proj = basis * (new / cur) ** float(c["drop_elasticity"])
         if proj >= soft:
             # largest level whose projection stays under the soft target
-            cap = cur * (soft / eff) ** (1 / float(c["drop_elasticity"]))
+            cap = cur * (soft / basis) ** (1 / float(c["drop_elasticity"]))
             new = max(cur, min(new, cap - 1e-9))
             dec.reasons.append(f"projected drop {proj:.2f}% at the higher level would reach {soft:g}% -> capped")
     new = min(max(new, cur - mx), cur + mx)
@@ -138,10 +153,16 @@ def decide(cur: Optional[float], dial_method: str, cfg: Dict, guard: Dict, *, dr
     if new > cur:                       # the limits on an increase must hold after clamping and rounding too
         if not allow_up:
             new = cur
-        elif eff > 0 and cur > 0:
-            cap = cur * (soft / eff) ** (1 / float(c["drop_elasticity"]))
-            if new >= cap:              # round down, not to nearest: stay under the projection
-                new = max(cur, round(math.floor((cap - 1e-9) / step) * step, 2))
+        else:
+            cap = (cur * (soft / basis) ** (1 / float(c["drop_elasticity"]))
+                   if basis > 0 and cur > 0 else math.inf)
+            top = min(hi, max(lo, cur + mx))
+            # Checked on the value that is returned: rounding (to the step, then to 2 decimals)
+            # can land above a limit, so walk down the steps until it does not.
+            k = round(new / step)
+            while new > cur and (new >= cap or new > top + 1e-9):
+                k -= 1
+                new = max(cur, round(k * step, 2))
     dec.new = new
     return dec
 

@@ -50,6 +50,69 @@ def test_projection_caps_increase_below_soft_target():
     assert 2.2 * (d.new / 2.0) ** 2.5 < 2.5                 # projected drop stays under the soft target
 
 
+def test_long_window_in_buffer_holds_while_rolling_window_is_under_target():
+    d = decide(2.5, "RATIO", {}, G, drop_30d=2.7, drop_recent=1.0, answered_recent=400, wait_per_call=40)
+    assert d.new == 2.5 and (d.drop_long_pct, d.drop_rolling_pct) == (2.7, 1.0) and d.effective_drop_pct == 2.7
+    both = decide(2.5, "RATIO", {}, G, drop_30d=2.7, drop_recent=2.6, answered_recent=400, wait_per_call=40)
+    untrusted = decide(2.5, "RATIO", {}, G, drop_30d=2.7, drop_recent=1.0, answered_recent=20, wait_per_call=40)
+    assert both.new == untrusted.new == 2.25 and untrusted.drop_rolling_pct is None
+
+
+def test_long_window_at_ceiling_steps_down_even_when_rolling_window_is_clean():
+    d = decide(2.5, "RATIO", {}, G, drop_30d=3.0, drop_recent=0.0, answered_recent=400, wait_per_call=40)
+    assert d.new == 2.0
+
+
+@pytest.mark.parametrize("drop", [2.6, 3.5])
+def test_list_mix_never_undoes_a_step_down(drop):
+    d = decide(2.5, "RATIO", {}, G, drop_30d=drop, wait_per_call=40, answer_ratio=1.33)
+    assert d.new < 2.5
+
+
+def test_projection_uses_the_rate_measured_at_the_current_level():
+    """A long-window figure earned at a higher level must not pin the level down once the floor is clean."""
+    d = decide(1.0, "RATIO", {}, G, drop_30d=1.9, drop_recent=0.0, answered_recent=200, wait_per_call=40)
+    assert d.new == 1.5
+
+
+def test_rounding_an_increase_never_passes_the_projection_cap():
+    d = decide(2.0, "RATIO", {"max_change": 1.0}, G, drop_30d=1.5, wait_per_call=60)
+    assert d.new == 2.25 and 1.5 * (d.new / 2.0) ** 2.5 < 2.5
+
+
+def test_negative_buffer_cannot_aim_above_the_ceiling():
+    d = decide(2.0, "RATIO", {"drop_buffer_pct": -2.0}, G, drop_30d=2.9, wait_per_call=60)
+    assert d.soft_target_pct == 3.0 and d.new == 2.0
+    a = decide(2.0, "ADAPT_TAPERED", {"drop_buffer_pct": -2.0}, G, drop_30d=1.0)
+    assert a.adaptive["adaptive_dropped_percentage"] == "3"
+
+
+@pytest.mark.parametrize("long", [None, 0.0, 2.4, 2.5, 2.99, 3.0, 9.0])
+@pytest.mark.parametrize("rolling", [None, 0.0, 2.5, 3.0, 9.0])
+def test_ceiling_is_absolute_for_every_pair_of_windows(long, rolling):
+    for cur in (1.5, 2.5, 4.0):
+        d = decide(cur, "RATIO", {}, G, drop_30d=long, drop_recent=rolling, answered_recent=500,
+                   wait_per_call=300, answer_ratio=1.33)
+        worst = max((x for x in (long, rolling) if x is not None), default=None)
+        if worst is None or worst >= 2.5:
+            assert d.new <= cur
+        if worst is not None and worst >= 3.0:
+            assert d.new == max(1.0, cur - 0.5)
+
+
+@pytest.mark.parametrize("step", [0.333, 0.123, 0.07, 0.3, 0.015])
+def test_off_grid_step_never_passes_the_projection_cap_or_the_limits(step):
+    cfg = {"step": step, "drop_elasticity": 3.0, "drop_buffer_pct": 0.25}
+    for i in range(1000, 3900, 7):
+        cur = i / 1000
+        for drop in (2.4147, 3.9, 4.6):
+            d = decide(cur, "RATIO", cfg, {"max_drop_pct": 5.0, "max_dial_level": 3.335}, drop_30d=drop,
+                       wait_per_call=60)
+            if d.new > cur:
+                assert drop * (d.new / cur) ** 3.0 < 4.75, (cur, drop, d.new)
+                assert d.new <= 3.335 and d.new <= cur + 0.5 + 1e-9, (cur, drop, d.new)
+
+
 def test_no_drop_data_never_increases():
     assert decide(2.0, "RATIO", {}, G, drop_30d=None, wait_per_call=60).new == 2.0
 
