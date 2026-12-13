@@ -289,6 +289,17 @@ def score(model, rows: List[Dict], target: str) -> Dict[str, float]:
             "top_pick_uplift_pct": round(100 * (pick_rate / avg_rate - 1), 2) if picks and avg_rate else None}
 
 
+def predicted_vs_actual(model, rows: List[Dict], target: str) -> Dict[str, Dict[str, float]]:
+    """Per "campaign|list": dials, predicted conversions and actual conversions over ``rows``."""
+    out: Dict[str, Dict[str, float]] = {}
+    for r in rows:
+        o = out.setdefault(f"{r['campaign_id']}|{r['list_id']}", {"dials": 0, "predicted": 0.0, "actual": 0})
+        o["dials"] += r["dials"]
+        o["predicted"] += r["dials"] * model.predict(r["campaign_id"], r["list_id"], r["hod"], r["dow"], r.get("dom"))
+        o["actual"] += _succ(r, target)
+    return out
+
+
 # --------------------------------------------------------------- the model
 class BalancerModel:
     def __init__(self, params: Optional[Params] = None):
@@ -379,9 +390,10 @@ def backtest(store: AnalyticsStore, as_of: Optional[datetime] = None, weeks: int
         p = p or Params()
         row = {"week_start": start.strftime("%Y-%m-%d"), "test_rows": len(test)}
         for t in TARGETS:
-            sm = score(TargetModel(t, p).fit(hist, start), test, t)
+            fitted = TargetModel(t, p).fit(hist, start)
+            sm = score(fitted, test, t)
             sn = score(NaiveModel(t).fit(hist, start), test, t)
-            row[t] = {"model": sm, "naive": sn}
+            row[t] = {"model": sm, "naive": sn, "by_list": predicted_vs_actual(fitted, test, t)}
             tot[t]["model"].append(sm)
             tot[t]["naive"].append(sn)
         weeks_out.append(row)
@@ -455,6 +467,11 @@ class ModelRegistry:
             idx["versions"].remove(victim)
         self._write_index(idx)
         return entry
+
+    def backtest_for(self, version: str) -> Optional[Dict[str, Any]]:
+        """The saved backtest of a version, if it has one."""
+        path = self.dir / f"{version}.backtest.json"
+        return json.loads(path.read_text()) if path.exists() else None
 
     def load(self, version: Optional[str] = None) -> Optional[BalancerModel]:
         version = version or self.index().get("active")

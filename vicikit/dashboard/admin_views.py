@@ -22,6 +22,8 @@ LIST_METRIC_LABELS = {"contact_rate": "Contact rate %", "conv_per_dial": "Sales 
                       "conv_per_contact": "Conversion % (per contact)", "am_rate": "Answering-machine rate %",
                       "drop_rate": "Drop rate % (of answered)", "dials": "Dials", "sales": "Sales",
                       "dials_per_hour": "Dials per hour"}
+AGENT_METRIC_LABELS = {"conversion_rate": "Conversion % (sales per contact)", "sales_per_hour": "Sales per hour",
+                       "utilization": "Utilization %", "sales": "Sales", "contacts": "Contacts", "calls": "Calls"}
 SLICE_LABELS = {"hour": "Hour of day", "dow": "Day of week", "dom": "Day of month", "week": "Week", "month": "Month"}
 
 
@@ -66,6 +68,35 @@ def svg_bars(rows: List[Dict], key: str, width=420, height=170, pad=24) -> Dict[
         bars.append({"x": pad + i * bw + 2, "y": height - pad - h, "w": max(1, bw - 4), "h": h,
                      "label": r.get("label"), "value": v})
     return {"bars": bars, "w": width, "h": height, "hi": hi, "base": height - pad}
+
+
+def calibration_view(backtest: Optional[Dict], campaign_id: str, target: str) -> Optional[Dict[str, Any]]:
+    """Predicted vs actual per 100 dials for one campaign's lists, from the backtest's out-of-sample weeks."""
+    weeks, lists = [], {}
+    for w in (backtest or {}).get("weeks", []):
+        cells = {k.split("|", 1)[1]: v for k, v in (w.get(target) or {}).get("by_list", {}).items()
+                 if k.split("|", 1)[0] == campaign_id}
+        if not cells:
+            continue
+        tot = {k: sum(v[k] for v in cells.values()) for k in ("dials", "predicted", "actual")}
+        weeks.append({"week": w["week_start"], **tot})
+        for lid, v in cells.items():
+            acc = lists.setdefault(lid, {"dials": 0, "predicted": 0.0, "actual": 0})
+            for k in acc:
+                acc[k] += v[k]
+    if not weeks:
+        return None
+
+    def per100(r):
+        return {**r, "pred_rate": 100 * r["predicted"] / r["dials"], "act_rate": 100 * r["actual"] / r["dials"]}
+
+    weeks = [per100(w) for w in weeks]
+    vals = [w[k] for w in weeks for k in ("pred_rate", "act_rate")]
+    lo, hi = min(vals) * 0.9, max(vals) * 1.1          # not zero-based: the y labels show the range
+    charts = {k: svg_series([w[k] for w in weeks], width=520, height=150, vmin=lo, vmax=hi)
+              for k in ("pred_rate", "act_rate")}
+    return {"target": target, "weeks": weeks, "charts": charts,
+            "lists": [{"list_id": lid, **per100(v)} for lid, v in sorted(lists.items())]}
 
 
 def register(app, *, svc, actor, preview, scoped_snapshot, campaign_filter, audit):
@@ -315,15 +346,19 @@ def register(app, *, svc, actor, preview, scoped_snapshot, campaign_filter, audi
     @login_required
     def trends_analytics():
         need_analytics()
-        metric = request.args.get("metric", "contact_rate")
-        if metric not in LIST_METRIC_LABELS:
-            metric = "contact_rate"
-        lst = request.args.get("list") or None
+        agent = request.args.get("agent") or None
+        labels = AGENT_METRIC_LABELS if agent else LIST_METRIC_LABELS
+        metric = request.args.get("metric")
+        if metric not in labels:
+            metric = next(iter(labels))
+        lst = None if agent else request.args.get("list") or None
         kw = {"metric": metric}
-        if lst:
+        if agent:
+            kw["users"] = [agent]
+        elif lst:
             kw["lists"] = [lst]
         rng = range_args()
-        t = svc.analytics_query(actor(), "trend", campaigns=campaign_filter(),
+        t = svc.analytics_query(actor(), "agent_trend" if agent else "trend", campaigns=campaign_filter(),
                                 **{**rng, "days": request.args.get("days", type=int) or 120}, **kw)
         daily = t["daily"]
         vals = [d["value"] for d in daily] + [d["rolling_7d"] for d in daily] + [d["rolling_28d"] for d in daily]
@@ -331,10 +366,11 @@ def register(app, *, svc, actor, preview, scoped_snapshot, campaign_filter, audi
         lo, hi = (min(vv), max(vv)) if vv else (0, 1)
         charts = {k: svg_series([d[k] for d in daily], vmin=lo, vmax=hi) for k in ("value", "rolling_7d", "rolling_28d")}
         list_ids = [r["list_id"] for r in q("lists")]
-        dow = q("slice", by="dow")
-        dom = q("slice", by="dom")
-        return render_template("an_trends.html", t=t, charts=charts, metric=metric, metrics=LIST_METRIC_LABELS,
-                               list_ids=list_ids, sel_list=lst or "", first=daily[0]["day"] if daily else "",
+        dow = [] if agent else q("slice", by="dow")      # list-level patterns only
+        dom = [] if agent else q("slice", by="dom")
+        agent_ids = [r["user"] for r in q("agents")]
+        return render_template("an_trends.html", t=t, charts=charts, metric=metric, metrics=labels,
+                               agent_ids=agent_ids, sel_agent=agent or "", list_ids=list_ids, sel_list=lst or "", first=daily[0]["day"] if daily else "",
                                last=daily[-1]["day"] if daily else "", dow=dow, dom=dom,
                                dow_chart=svg_bars(dow, metric if metric in dow[0] else "contact_rate") if dow else None,
                                dom_chart=svg_bars(dom, metric if dom and metric in dom[0] else "contact_rate", width=860)
@@ -352,11 +388,17 @@ def register(app, *, svc, actor, preview, scoped_snapshot, campaign_filter, audi
             kw["by"] = request.args.get("by", "hour")
         if kind in ("heatmap", "trend"):
             kw["metric"] = request.args.get("metric", "contact_rate")
-        data = q(kind, **kw)
+        agent = request.args.get("agent") if kind == "trend" else None
+        if agent:
+            kw["users"] = [agent]
+            if kw["metric"] not in AGENT_METRIC_LABELS:
+                kw["metric"] = "conversion_rate"
+        data = q("agent_trend" if agent else kind, **kw)
         if kind == "heatmap":
             data = qq.heatmap_rows(data)
         elif kind == "trend":
-            data = [{k: d[k] for k in ("day", "value", "rolling_7d", "rolling_28d", "dials", "sales")}
+            data = [{k: d[k] for k in ("day", "value", "rolling_7d", "rolling_28d",
+                                       "contacts" if agent else "dials", "sales")}
                     for d in data["daily"]]
         audit.write(action="export", user=actor().name, role=actor().role, ip=actor().ip, kind=kind,
                     rows=len(data))
@@ -385,7 +427,14 @@ def register(app, *, svc, actor, preview, scoped_snapshot, campaign_filter, audi
             except VicidialError as e:
                 err = str(e)
         active = next((v for v in idx.get("versions", []) if v["version"] == idx.get("active")), None)
-        return render_template("balancer.html", recs=recs, model=model, err=err, active=active,
+        from ..analytics.balancer import UNITS
+        calib = {}
+        if active and recs:
+            bt = svc.models.backtest_for(active["version"])
+            for r in recs:          # recs are already limited to the caller's campaigns
+                calib[r.campaign_id] = calibration_view(bt, r.campaign_id, r.target)
+        units = {r.campaign_id: UNITS.get(r.target, "conversions") for r in recs}
+        return render_template("balancer.html", calib=calib, units=units, recs=recs, model=model, err=err, active=active,
                                versions=list(reversed(idx.get("versions", [])))[:8], at=request.args.get("at", ""))
 
     @app.route("/balancer/preview", methods=["POST"])

@@ -195,3 +195,54 @@ def test_balancer_preview_has_explanations(demo):
     assert r.status_code == 302
     html = c.get(r.headers["Location"]).get_data(as_text=True)
     assert "Why" in html and "appts/100 dials expected (contact" in html and "rank 1/" in html
+
+
+def test_agent_trend_page_and_export(demo):
+    c = client(demo[0], "demo-admin")
+    page = c.get("/analytics/trends?agent=sim01").get_data(as_text=True)
+    assert "for agent sim01" in page and "Conversion %" in page and "<polyline" in page
+    assert "By day of month" not in page          # list-level patterns are not an agent's
+    csv = c.get("/analytics/export/trend.csv?agent=sim01&metric=sales_per_hour").get_data(as_text=True)
+    assert csv.startswith("day,value,rolling_7d,rolling_28d,contacts,sales") and csv.count("\n") > 10
+    assert "trends?agent=sim01" in c.get("/analytics/agents").get_data(as_text=True)
+
+
+def test_agent_trend_is_scoped_to_the_callers_teams(demo):
+    c = client(demo[0], "demo-sales")             # sim09 is TEAM_R, outside this login's scope
+    csv = c.get("/analytics/export/trend.csv?agent=sim09").get_data(as_text=True)
+    assert csv.strip() == ""
+
+
+def test_balancer_why_and_predicted_vs_actual(demo):
+    c = client(demo[0], "demo-admin")
+    page = c.get("/balancer").get_data(as_text=True)
+    for needle in ("Why, and how sure", "Likely range", "Predicted vs actual", "List (all weeks)", "Appts/100 dials"):
+        assert needle in page, needle
+    scoped = client(demo[0], "demo-sales").get("/balancer").get_data(as_text=True)
+    assert "Predicted vs actual" in scoped and "6001" not in scoped
+
+
+def test_value_objective_uses_and_names_the_balancers_main_target(demo, monkeypatch):
+    svc = demo[0].extensions["vicikit"]["service"]
+    monkeypatch.setattr(svc, "balancer_cfg", {**svc.balancer_cfg, "objective": "value",
+                                              "value": {"appt": 0.0, "sale": 1.0}})
+    page = client(demo[0], "demo-admin").get("/balancer?campaign=SIMSALES").get_data(as_text=True)
+    weeks = svc.models.backtest_for(svc.models.index()["active"])["weeks"]
+    cells = [w["sale"]["by_list"]["SIMSALES|5001"] for w in weeks]
+    sales = 100 * sum(x["actual"] for x in cells) / sum(x["dials"] for x in cells)
+    row = re.search(r'<tr><td><b>5001</b></td><td class="num">[\d,]+</td><td class="num">[\d.]+</td>'
+                    r'<td class="num">([\d.]+)</td>', page)
+    assert row and row.group(1) == f"{sales:.2f}"
+    assert "Sales per 100 dials" in page and "Conversions" not in page
+    assert "sales only, not the weighted score" in page
+    assert "Weighted value/100 dials" in page
+
+
+def test_trend_says_what_it_ignores_and_what_a_day_is(demo):
+    c = client(demo[0], "demo-admin")
+    agent = c.get("/analytics/trends?agent=sim01&list=5001").get_data(as_text=True)
+    assert re.search(r'<select name="list"[^>]*\bdisabled\b', agent) and "not used for an agent" in agent
+    lists = c.get("/analytics/trends").get_data(as_text=True)
+    assert not re.search(r'<select name="list"[^>]*\bdisabled\b', lists)
+    for page in (agent, lists):
+        assert "days with data" in page and "7-day" not in page

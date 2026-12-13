@@ -3,10 +3,11 @@
 {% block title %}Trends{% endblock %}
 {% block body %}
 <div class="page-head"><h1>Trend · {{ metrics[metric] }}</h1>
-  <div class="muted small">Daily value with 7-day and 28-day rolling averages (dial-weighted), weekly and monthly averages, and weekday / day-of-month patterns.</div></div>
+  <div class="muted small">Daily value with rolling averages over the last 7 and 28 days with data (days without any are skipped) {% if sel_agent %}for agent {{ sel_agent }}, weekly and monthly averages.{% else %}(dial-weighted), weekly and monthly averages, and weekday / day-of-month patterns.{% endif %} Pick one campaign with the header switcher.</div></div>
 <form method="get" class="rangebar">
   <label class="small">Metric <select name="metric" data-autosubmit>{% for k, v in metrics.items() %}<option value="{{ k }}" {{ 'selected' if k == metric }}>{{ v }}</option>{% endfor %}</select></label>
-  <label class="small">List <select name="list" data-autosubmit><option value="">all lists</option>{% for l in list_ids %}<option {{ 'selected' if l == sel_list }}>{{ l }}</option>{% endfor %}</select></label>
+  <label class="small">Agent <select name="agent" data-autosubmit><option value="">no agent (lists)</option>{% for a in agent_ids %}<option {{ 'selected' if a == sel_agent }}>{{ a }}</option>{% endfor %}</select></label>
+  <label class="small">List{% if sel_agent %} (not used for an agent){% endif %} <select name="list" data-autosubmit {{ 'disabled' if sel_agent }}><option value="">all lists</option>{% for l in list_ids %}<option {{ 'selected' if l == sel_list }}>{{ l }}</option>{% endfor %}</select></label>
   <label class="small">Days <select name="days" data-autosubmit>{% for d in [28, 60, 90, 120, 180, 365] %}<option {{ 'selected' if d == (rng.days if request.args.get('days') else 120) }}>{{ d }}</option>{% endfor %}</select></label>
   <noscript><button class="btn btn-ghost btn-sm">Show</button></noscript>
   <a class="btn btn-ghost btn-sm" href="{{ url_for('analytics_export', kind='trend', **request.args) }}">Export CSV</a>
@@ -19,13 +20,13 @@
     <polyline points="{{ charts.rolling_7d.points }}" fill="none" stroke="#1f5eff" stroke-width="2"/>
     <polyline points="{{ charts.rolling_28d.points }}" fill="none" stroke="#e8590c" stroke-width="2" stroke-dasharray="5 3"/>
   </svg>
-  <div class="legend small muted"><span class="ln ln-day"></span> daily <span class="ln ln-7"></span> 7-day rolling <span class="ln ln-28"></span> 28-day rolling</div></section>
+  <div class="legend small muted"><span class="ln ln-day"></span> daily <span class="ln ln-7"></span> rolling, 7 days with data <span class="ln ln-28"></span> rolling, 28 days with data</div></section>
 <div class="grid2">
-<section class="card"><h2>Weekly averages</h2><table class="compact"><thead><tr><th>Week</th><th class="num">Days</th><th class="num">Value</th><th class="num">Dials</th><th class="num">Sales</th></tr></thead>
-  <tbody>{% for w in t.weekly|reverse %}<tr><td>{{ w.period }}</td><td class="num">{{ w.days }}</td><td class="num">{{ pct(w.avg_per_day, 3) }}</td><td class="num">{{ '{:,}'.format(w.dials) }}</td><td class="num">{{ w.sales }}</td></tr>{% endfor %}</tbody></table></section>
-<section class="card"><h2>Monthly averages</h2><table class="compact"><thead><tr><th>Month</th><th class="num">Days</th><th class="num">Value</th><th class="num">Dials</th><th class="num">Sales</th></tr></thead>
-  <tbody>{% for m in t.monthly|reverse %}<tr><td>{{ m.period }}</td><td class="num">{{ m.days }}</td><td class="num">{{ pct(m.avg_per_day, 3) }}</td><td class="num">{{ '{:,}'.format(m.dials) }}</td><td class="num">{{ m.sales }}</td></tr>{% endfor %}</tbody></table>
-  <p class="muted small">For rates the value is the dial-weighted rate for the period; for counts it's the average per day.</p></section>
+<section class="card"><h2>Weekly averages</h2><table class="compact"><thead><tr><th>Week</th><th class="num">Days</th><th class="num">Value</th><th class="num">{{ 'Contacts' if sel_agent else 'Dials' }}</th><th class="num">Sales</th></tr></thead>
+  <tbody>{% for w in t.weekly|reverse %}<tr><td>{{ w.period }}</td><td class="num">{{ w.days }}</td><td class="num">{{ pct(w.avg_per_day, 3) }}</td><td class="num">{{ '{:,}'.format(w.contacts if sel_agent else w.dials) }}</td><td class="num">{{ w.sales }}</td></tr>{% endfor %}</tbody></table></section>
+<section class="card"><h2>Monthly averages</h2><table class="compact"><thead><tr><th>Month</th><th class="num">Days</th><th class="num">Value</th><th class="num">{{ 'Contacts' if sel_agent else 'Dials' }}</th><th class="num">Sales</th></tr></thead>
+  <tbody>{% for m in t.monthly|reverse %}<tr><td>{{ m.period }}</td><td class="num">{{ m.days }}</td><td class="num">{{ pct(m.avg_per_day, 3) }}</td><td class="num">{{ '{:,}'.format(m.contacts if sel_agent else m.dials) }}</td><td class="num">{{ m.sales }}</td></tr>{% endfor %}</tbody></table>
+  <p class="muted small">For rates the value is computed from the period's totals; for counts it's the average per day.</p></section>
 </div>
 <div class="grid2">
 {% if dow_chart %}<section class="card"><h2>By day of week</h2>{{ bars(dow_chart, '%.3f') }}</section>{% endif %}

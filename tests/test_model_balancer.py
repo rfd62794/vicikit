@@ -159,3 +159,26 @@ def test_naive_and_score_shapes(store):
     n = NaiveModel("contact").fit(rows, AS_OF)
     s = score(n, rows, "contact")
     assert s["decisions"] > 0 and 0 <= s["top_pick_hit_rate"] <= 1
+
+
+def test_backtest_records_predicted_vs_actual_per_list(tmp_path, store, model):
+    bt = backtest(store, AS_OF, weeks=2, lookback_days=120, params=model.params)
+    cells = bt["weeks"][0]["sale"]["by_list"]
+    assert "SIMSALES|5001" in cells
+    assert sum(c["dials"] for c in cells.values()) == bt["weeks"][0]["sale"]["model"]["dials"]
+    assert all(c["predicted"] > 0 and c["actual"] >= 0 for c in cells.values())
+    reg = ModelRegistry(str(tmp_path / "m"))
+    entry = reg.save(model, bt, promote="always")
+    assert reg.backtest_for(entry["version"])["weeks"][0]["sale"]["by_list"].keys() == cells.keys()
+    assert reg.backtest_for("v-none") is None
+
+
+def test_recommendation_carries_factors_that_multiply_to_the_estimate(model):
+    camp = Campaign(campaign_id="SIMSALES", campaign_name="s", active="Y", dial_method="RATIO", dial_level=2.0)
+    lists = [ListInfo(list_id=i, list_name=i, campaign_id="SIMSALES", active="Y") for i in ("5001", "NEWLIST")]
+    rec = Balancer(model).recommend(camp, lists, datetime(2026, 11, 30, 11))
+    by_id = {l.list_id: l for l in rec.lists}
+    f = by_id["5001"].factors
+    assert f["list_avg"] * f["hour"] * f["weekday"] * f["day_of_month"] == pytest.approx(f["estimate"], rel=0.05)
+    assert f["low"] < f["estimate"] < f["high"]
+    assert by_id["NEWLIST"].factors == {}
