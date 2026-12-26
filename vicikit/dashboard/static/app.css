@@ -11,7 +11,8 @@ code{background:var(--off-bg);padding:1px 5px;border-radius:4px;font-size:12px}
 .brand.big{font-size:22px;color:var(--ink);margin-bottom:6px}
 .logo{color:#4f8bff;font-size:18px}
 .client{font-weight:500;color:#a9b6cc;font-size:13px}
-.nav{display:flex;gap:4px;flex:1;overflow-x:auto}
+/* with every module enabled the items no longer fit on one line beside the campaign switcher: wrap them, never clip */
+.nav{display:flex;gap:4px;flex:1 1 0;flex-wrap:wrap;min-width:0}
 .nav a{color:#c9d3e3;padding:7px 12px;border-radius:7px;white-space:nowrap}
 .nav a:hover{background:#1c2b44;color:#fff}
 .nav a.on{background:#24375a;color:#fff}
