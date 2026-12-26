@@ -312,6 +312,8 @@ def create_app(state: MockState = None, user: str = DEMO_USER, password: str = D
 
         if fn == "add_list":
             lid = a.get("list_id", "")
+            if not (2 <= len(a.get("list_name", "")) <= 30):   # matches the lab: list_name is 2..30 characters
+                return text(f"ERROR: add_list YOU MUST USE ALL REQUIRED FIELDS - {user}|{lid}|{a.get('list_name', '')}")
             if lid in d["lists"]:
                 return text(f"ERROR: add_list LIST ALREADY EXISTS - {user}|{lid}")
             if a.get("campaign_id") not in d["campaigns"]:
