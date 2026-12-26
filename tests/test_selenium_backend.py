@@ -60,9 +60,8 @@ def test_lists(web, server):
     web.set_list_active("150", False)
     assert server.state.db["lists"]["150"]["active"] == "N"
     web.reset_list("150")
-    # at-least-once: SeleniumBackend retries a form submit once after a WebDriverException
-    # (seen under heavy load), and the server may already have applied the first submit
-    assert int(server.state.db["lists"]["150"]["resets_today"]) >= 1
+    # exactly once: a reset is a one-shot action, so ui_step never replays it after a WebDriverException
+    assert int(server.state.db["lists"]["150"]["resets_today"]) == 1
     info = web.list_info("101")
     assert info.all_leads_count == 2
     with pytest.raises(UiError):
