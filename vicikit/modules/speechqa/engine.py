@@ -60,7 +60,7 @@ def _plain(o):
 def _tz(name: str):
     try:
         return ZoneInfo(name)
-    except Exception:
+    except (KeyError, ValueError, TypeError):   # ZoneInfoNotFoundError is a KeyError
         return None
 
 

@@ -8,6 +8,7 @@ Mixins: ``_CrmDialing`` (callbacks, compliance, screen-pop) and ``_CrmReports`` 
 """
 from __future__ import annotations
 
+import logging
 import re
 import threading
 import time
@@ -21,6 +22,8 @@ from . import dispositions as D
 from . import pipelines as P
 from . import presets as PR
 from .store import CrmStore
+
+log = logging.getLogger(__name__)
 
 LEAD_SORTS = {"recent": "l.updated_at DESC", "created": "l.created_at DESC", "score": "l.score DESC, l.id",
               "next": "COALESCE(l.next_action_at, 9e15), l.id", "value": "l.value DESC", "id": "l.id"}
@@ -118,8 +121,8 @@ class CrmCore:
     def _audit(self, actor, action: str, **kw):
         try:
             self.ctx.audit.write(action=action, user=self._who(actor), **kw)
-        except Exception:
-            pass
+        except Exception:   # an audit-file problem must not undo a CRM action, but it must be visible
+            log.warning("crm audit write failed for %s", action, exc_info=True)
 
     def _who(self, actor) -> str:
         return actor.label() if hasattr(actor, "label") else str(actor or "system")
@@ -150,7 +153,8 @@ class CrmCore:
     def _publish(self, ev: Event) -> Optional[Event]:
         try:
             return self.ctx.bus.publish(ev)
-        except Exception:
+        except Exception:   # the CRM row is already saved; report the lost event instead of hiding it
+            log.warning("crm could not publish %s", ev.type, exc_info=True)
             return None
 
     # ================================================================== accounts

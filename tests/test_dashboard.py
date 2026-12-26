@@ -373,3 +373,9 @@ def test_demo_mode_builds(tmp_path):
         assert len(app.extensions["vicikit"]["runner"].history()) == len(DEMO_JOBS)
     finally:
         mock.__exit__(None, None, None)
+
+
+def test_job_preview_unknown_job_is_404(admin):
+    tok = token(admin, "/jobs")
+    r = admin.post("/jobs/preview", data={"job": "no-such-job", "action": "toggle_enabled", "csrf_token": tok})
+    assert r.status_code == 404

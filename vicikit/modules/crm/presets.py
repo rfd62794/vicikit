@@ -28,7 +28,7 @@ def _industries_registry():
     for mod in ("vicikit.industries.registry", "vicikit.modules.industries.registry"):
         try:
             return importlib.import_module(mod)
-        except Exception:
+        except ImportError:
             continue
     return None
 

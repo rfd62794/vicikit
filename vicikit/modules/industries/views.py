@@ -24,7 +24,7 @@ def blueprint(ctx):
     def detail(name):
         try:
             p = registry.get(name)
-        except Exception:
+        except registry.PresetError:
             abort(404)
         n = max(1, min(int(request.args.get("n", 6) or 6), 50))
         sample = list(LeadGenerator(p, seed=20261129).rows(n))

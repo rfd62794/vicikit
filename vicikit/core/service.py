@@ -755,7 +755,7 @@ class AdminService:
             try:
                 from zoneinfo import ZoneInfo
                 when = _dt.now(ZoneInfo(self.settings.timezone)).replace(tzinfo=None)
-            except Exception:
+            except (KeyError, ValueError, TypeError):   # unknown/blank timezone: keep local time
                 pass
         modelled = {k.split("|")[0] for k in model.meta.get("lists", [])}
         bals = {}

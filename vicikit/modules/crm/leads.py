@@ -152,7 +152,7 @@ class CrmLeads:
                 try:
                     created = datetime.strptime(str(r.get("created_at")), "%Y-%m-%dT%H:%M:%SZ").replace(
                         tzinfo=timezone.utc).timestamp()
-                except Exception:
+                except (TypeError, ValueError):   # missing or non-ISO created_at
                     created = t_now
                 fields = {k: v for k, v in r.items() if k not in IMPORT_BASE}
                 for k in ("consent_source", "consent_cert", "lead_age_days", "source_cost_usd"):

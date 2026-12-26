@@ -528,7 +528,7 @@ def create_app(state: MockState = None, user: str = DEMO_USER, password: str = D
             try:
                 u, _, p = base64.b64decode(h[6:]).decode().partition(":")
                 return login_ok(u, p)
-            except Exception:
+            except ValueError:   # bad base64 (binascii.Error) or non-UTF-8 bytes (UnicodeDecodeError)
                 return False
         auth = request.authorization
         return bool(auth and login_ok(auth.username, auth.password))

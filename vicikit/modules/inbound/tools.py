@@ -69,8 +69,8 @@ def health(ctx) -> Dict[str, Any]:
             hb = json.loads(p.read_text())
             age = time.time() - hb.get("ts", 0)
             out.update(bridge="running" if age < 15 else f"stale ({age:.0f}s)", ami=hb.get("ami_connected"), published=hb.get("published"))
-        except Exception:
-            pass
+        except (OSError, ValueError, TypeError, AttributeError):   # unreadable / half-written / not a JSON object
+            out["bridge"] = "heartbeat unreadable"
     return out
 
 
