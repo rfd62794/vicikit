@@ -15,7 +15,7 @@ dependencies = [
   "PyYAML>=6.0",
   "click>=8.0",
   # State calling hours and holidays. Pinned, so a rule change arrives as a reviewed bump.
-  "tcpa-hours @ git+https://github.com/rfd62794/tcpa-hours@946383fe0336078e597b4bc10471692f5d622571",
+  "tcpa-hours @ git+https://github.com/rfd62794/tcpa-hours@85b8d9a4324375078ebe97021a58cfdf31fdcba7",
   "tzdata; sys_platform == 'win32'",   # Windows has no system tz database for zoneinfo
 ]
 
