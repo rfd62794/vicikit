@@ -71,10 +71,12 @@ class UiError(VicidialError):
     """Selenium flow failed (element missing, unexpected page, etc.).
 
     ``artifacts`` lists screenshot / HTML dump paths captured at failure time.
+    ``repeatable`` is False when the step must not be run again, because it may already have gone through.
     """
 
-    def __init__(self, message: str, artifacts=None):
+    def __init__(self, message: str, artifacts=None, repeatable: bool = True):
         self.artifacts = artifacts or []
+        self.repeatable = repeatable
         if self.artifacts:
             message += " [artifacts: " + ", ".join(self.artifacts) + "]"
         super().__init__(message)

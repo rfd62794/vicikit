@@ -253,6 +253,8 @@ def test_dialplan_announces_before_recording():
     from vicikit.modules.inbound import labgen
     import inspect
     src = inspect.getsource(labgen)
-    i_play, i_set, i_agi = (src.index("Playback(conf-now-recording)"), src.index("Set(REC_ANNOUNCED=1)"),
+    # announced only when the prompt really played
+    i_play, i_set, i_agi = (src.index("Playback(conf-now-recording)"),
+                            src.index('"${{PLAYBACKSTATUS}}"="SUCCESS"]?Set(REC_ANNOUNCED=1)'),
                             src.index("AGI({AGI}/prerecord)"))
     assert i_play < i_set < i_agi

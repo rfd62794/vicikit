@@ -181,3 +181,37 @@ def test_ui_step_does_not_replay_one_shot(monkeypatch):
     with pytest.raises(UiError):
         b.update_list("150", reset_list=True)
     assert b.calls == 1
+
+
+@pytest.mark.parametrize("reset,sent", [(False, 2), (True, 1)])
+def test_router_does_not_replay_one_shot_after_a_session_error(reset, sent):
+    """Chrome puts "(Session info: ...)" in its timeouts, which reads like an expired login."""
+    from types import SimpleNamespace as N
+    from vicikit.errors import UiError
+    from vicikit.logins import RoutedBackend
+    from vicikit.web.session import ui_step
+    calls, recycled = [], []
+
+    class Ui:
+        session = N(retries=0, capture=lambda label: [])
+
+        @ui_step("update_list", retry=lambda a, kw: not kw.get("reset_list"))
+        def update_list(self, lid, reset_list=False):
+            calls.append(lid)
+            raise UiError("timeout: page load (Session info: chrome=131.0)")
+
+    router = RoutedBackend(N(backend=lambda spec, kind=None: Ui(), recycle=recycled.append))
+    with pytest.raises(UiError):
+        router._call(N(name="a", ui_fallback=True, backend="selenium"), "update_list", "",
+                     lambda b: b.update_list("150", reset_list=reset))
+    assert len(calls) == sent and len(recycled) == 1
+
+
+def test_never_sent_ignores_an_unrelated_earlier_error():
+    try:
+        try:
+            raise _refused()
+        except requests.ConnectionError:
+            raise requests.ConnectionError("Connection aborted.")
+    except requests.ConnectionError as e:
+        assert not api_backend._never_sent(e)

@@ -23,6 +23,10 @@ def test_wav_seconds_bad_files(tmp_path):
     (tmp_path / "empty.wav").write_bytes(b"")
     assert wav_seconds(str(tmp_path / "empty.wav")) is None
     assert wav_seconds(str(tmp_path / "missing.wav")) is None
+    # a damaged header: wave raises a bare RuntimeError for this chunk size
+    (tmp_path / "damaged.wav").write_bytes(bytes.fromhex(
+        "52494646ec00000057415645666d74201000006101000100401f0000803e0000ff00100064917461c800000000000000"))
+    assert wav_seconds(str(tmp_path / "damaged.wav")) is None
 
 
 def test_wav_seconds_does_not_hide_programming_errors():

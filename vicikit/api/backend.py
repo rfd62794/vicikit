@@ -64,7 +64,7 @@ def _never_sent(exc: BaseException) -> bool:
         seen.add(id(e))
         if isinstance(e, pre):
             return True
-        todo.extend([getattr(e, "reason", None), e.__cause__, e.__context__]
+        todo.extend([getattr(e, "reason", None), e.__cause__]
                     + [a for a in getattr(e, "args", ()) if isinstance(a, BaseException)])
     return False
 

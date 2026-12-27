@@ -256,7 +256,8 @@ class RoutedBackend(VicidialBackend):
             except UiError as e:
                 if any(h in str(e).lower() for h in _AUTH_HINTS):      # expired / broken session: re-login once
                     self.mgr.recycle(spec)
-                    return fn(self.mgr.backend(spec))
+                    if e.repeatable:                # a step that may already have gone through is never run again
+                        return fn(self.mgr.backend(spec))
                 raise
         except LoginPermissionError:
             raise

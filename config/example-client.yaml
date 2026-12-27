@@ -17,7 +17,7 @@ credentials:
 api:
   source: vicikit          # shows in VICIdial API logs (max 20 chars)
   timeout: 30
-  retries: 2               # connection errors only; a request that reached the server is never replayed
+  retries: 2               # connection errors only; a write that may have reached the server is never sent again
   method: POST             # POST keeps the API password out of web-server access logs and proxies. Verified against the
                            # local lab (2.14-212); confirm on the client install. GET matches the vendor docs if POST is refused.
 

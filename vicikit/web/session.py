@@ -443,7 +443,8 @@ def ui_step(label: str, retry=True):
             for i in range(1, attempts + 1):
                 try:
                     return fn(self, *a, **kw)
-                except UiError:
+                except UiError as e:
+                    e.repeatable = e.repeatable and bool(may_retry)
                     raise
                 except RETRYABLE + ((WebDriverException,) if HAVE_SELENIUM else ()) as e:
                     last = e
@@ -451,6 +452,6 @@ def ui_step(label: str, retry=True):
                     if i < attempts:
                         time.sleep(0.5 * i)
             raise UiError(f"{label} failed after {attempts} attempt(s): {last.__class__.__name__}: "
-                          f"{getattr(last, 'msg', '') or last}", sess.capture(label))
+                          f"{getattr(last, 'msg', '') or last}", sess.capture(label), repeatable=bool(may_retry))
         return wrapper
     return deco
