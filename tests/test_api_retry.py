@@ -207,6 +207,25 @@ def test_router_does_not_replay_one_shot_after_a_session_error(reset, sent):
     assert len(calls) == sent and len(recycled) == 1
 
 
+def _tls_error(cls, *args):
+    from urllib3.exceptions import MaxRetryError, SSLError
+    cause = SSLError(cls(*args))
+    return requests.exceptions.SSLError(MaxRetryError(None, "/vicidial/non_agent_api.php?pass=s3cret-pw", cause))
+
+
+def test_tls_failures_on_a_write():
+    """ssl.SSLError.reason is a string. It used to be followed as if it were an exception."""
+    import ssl
+    other = ssl.SSLError(1, "[SSL: WRONG_VERSION_NUMBER] wrong version number")
+    other.reason = "WRONG_VERSION_NUMBER"
+    s = FlakySession([_tls_error(lambda: other)])
+    with pytest.raises(WriteOutcomeUnknown) as ei:
+        _backend(s).add_lead(_lead())
+    assert len(s.calls) == 1 and ei.value.__context__ is None            # no URL, so no password, in the traceback
+    bad_cert = _tls_error(ssl.SSLCertVerificationError, 1, "certificate verify failed: self-signed certificate")
+    assert api_backend._never_sent(bad_cert)                              # refused before the request went out
+
+
 def test_never_sent_ignores_an_unrelated_earlier_error():
     try:
         try:

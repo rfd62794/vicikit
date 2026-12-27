@@ -12,6 +12,7 @@ modify_lists, modify_campaigns, view reports ...).
 from __future__ import annotations
 
 import logging
+import ssl
 import time
 from typing import Dict, List, Optional, Sequence
 from urllib.parse import urljoin
@@ -43,7 +44,8 @@ READ_ONLY_FUNCTIONS = frozenset({
 
 def _never_sent(exc: BaseException) -> bool:
     """True when the request certainly did not reach the server: the TCP
-    connect timed out or was refused, or the host name did not resolve.
+    connect timed out or was refused, the host name did not resolve, or the
+    server's certificate was not accepted.
     A read timeout or a connection dropped mid-request returns False: the
     server may already have acted on it."""
     if isinstance(exc, requests.ConnectTimeout):
@@ -62,10 +64,10 @@ def _never_sent(exc: BaseException) -> bool:
         if e is None or id(e) in seen:
             continue
         seen.add(id(e))
-        if isinstance(e, pre):
+        if isinstance(e, (*pre, ssl.SSLCertVerificationError)):     # a bad certificate ends it before the request
             return True
-        todo.extend([getattr(e, "reason", None), e.__cause__]
-                    + [a for a in getattr(e, "args", ()) if isinstance(a, BaseException)])
+        # reason is an exception in urllib3 but a plain string on ssl.SSLError
+        todo += [x for x in (getattr(e, "reason", None), e.__cause__, *e.args) if isinstance(x, BaseException)]
     return False
 
 
