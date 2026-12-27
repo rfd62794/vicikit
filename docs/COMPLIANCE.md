@@ -6,7 +6,9 @@ dashboard pages, MCP tools and CLI commands. Library code lives in `vicikit/comp
 `vicikit/modules/compliance/`.
 
 > **Lab only.** Synthetic 555-01XX numbers, localhost, a *mock* Reassigned Numbers Database, no real DNC Registry or carrier.
-> State rules are illustrative summaries marked `verify: true`. **Not legal advice**: have counsel confirm what applies.
+> State hours and holidays come from [tcpa-hours](https://github.com/rfd62794/tcpa-hours), which cites a source for each
+> one. Attempt caps and the list of states with their own do-not-call list are kept here. **Not legal advice**: have
+> counsel confirm what applies.
 
 ## Enable
 
@@ -16,7 +18,7 @@ modules:
     mode: enforce                 # or shadow: log what would be blocked, let calls through (sandbox demos)
     sellers: {INSURE: brightpath_insurance, "*": default}   # campaign -> the entity whose consent applies
     campaign_modes: {SANDBOX: shadow}
-    rules: {internal: {window: "09:00-20:00", max_attempts_24h: 3}}   # clients may only tighten
+    rules: {internal: {window: "09:00-20:00", max_attempts_24h: 3}}   # clients may only tighten; a state's own hours always apply too
     abandon_min_calls: 100        # rates on fewer calls than this are reported as UNKNOWN, not HOLD
     dnc_dispositions: [DNC, REVOKE, STOP]
 ```
@@ -37,8 +39,8 @@ hash-chained row to the evidence log naming the rule-pack version and the list v
 | `NO_CONSENT` | auto-dialed / prerecorded wireless call with no prior express (written) consent |
 | `REASSIGNED_NUMBER` | mock RND says the number was disconnected after consent |
 | `RISK_LIST` | internal litigator/risk list |
-| `OUTSIDE_CALLING_WINDOW` | federal 8-21, plus state windows, no-call days and holidays, in the called party's zone |
-| `ATTEMPT_CAP` | state attempts per 24 h |
+| `OUTSIDE_CALLING_WINDOW` | federal 8-21, plus state windows, no-call days and holidays, in the called party's zone. Some states set shorter hours for autodialed calls, so `dial_mode: manual` can be allowed when `auto` isn't |
+| `ATTEMPT_CAP` | state attempt caps: 3 in 24 h in FL, MD, OK and OR, and 1 autodialed call in 8 h in ME |
 | `ABANDON_HOLD` | campaign at the 3% abandon ceiling (auto-dial only; manual/preview unaffected) |
 
 Warnings: `ABANDON_WATCH` (>= 2.5%), `RND_NO_DATA`, `EBR_EXPIRED`, `CROSS_STATE`.
@@ -52,12 +54,13 @@ Warnings: `ABANDON_WATCH` (>= 2.5%), `RND_NO_DATA`, `EBR_EXPIRED`, `CROSS_STATE`
 | `predial` | before a lead is dialed / loaded | full check above; `dry_run: true` evaluates without recording or publishing |
 | `preroute` | before an inbound call is routed | denies only blocked ANIs (custom list scope `blocked_ani`); always returns flags (`on_internal_dnc`, `callback_ok`) so IVR/CRM can avoid offering callbacks or upsell to a DNC number |
 | `prerecord` | before recording starts | denies in all-party-consent states unless `announced` / `consent` is set |
-| `export` | before data leaves the box | denies if any exported number is on the internal DNC |
+| `export` | before data leaves the box | denies if any exported number is on the internal DNC, for every seller or for the campaign named |
 
 **Events it consumes** (polled from the durable bus with its own cursor, so it works across processes):
 `call.answered` / `call.abandoned` (outbound only) -> hourly counts that feed the abandon guard;
-`call.callback.requested` -> EBR-inquiry consent in the ledger; `call.dispositioned` with a DNC-type disposition ->
-internal DNC + ledger entry.
+`call.callback.requested` -> EBR-inquiry consent in the ledger; `call.dispositioned` with a status that means the person asked
+(`DNC`, `REVOKE` or `STOP`) -> internal DNC + ledger entry. `DNCL` and `DNCC` mean VICIdial matched the number to its
+own list or one campaign's: the number is blocked, and no request is logged.
 **Events it publishes:** `compliance.decision`, `compliance.consent`, `compliance.scrub`.
 
 Abandon rates need >= `abandon_min_calls` live calls before the guard acts; below that status is `UNKNOWN`.

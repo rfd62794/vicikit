@@ -9,6 +9,7 @@ import pkgutil
 import typing
 from typing import Any, Dict, List, Optional
 
+from .bus import Decision
 from .manifest import ModuleManifest, ToolSpec
 
 log = logging.getLogger(__name__)
@@ -95,6 +96,11 @@ class ModuleRegistry:
                 except Exception as e:
                     log.exception("module %s setup failed", m.name)
                     self.errors[m.name] = f"setup: {e}"
+        if "compliance" in self.errors:       # asked for and not running: refuse calls, don't fall back to "no gate"
+            def refuse(_payload):
+                return Decision(False, ["COMPLIANCE_NOT_LOADED"])
+            for name in ("predial", "export"):
+                ctx.bus.register_gate(name, refuse, name="compliance")
 
     def health(self, ctx) -> Dict[str, Any]:
         out = {}

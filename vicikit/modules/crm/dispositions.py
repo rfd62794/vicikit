@@ -1,7 +1,8 @@
 """Disposition vocabulary: generic VICIdial-style system statuses + per-industry statuses from an industry preset.
 
 Every disposition reduces to one *category*; the category drives lead status, pipeline stage, retry/callback
-behaviour and the compliance side effect (a ``dnc`` category raises a DNC request).
+behaviour and the compliance side effect (a ``dnc`` category raises a DNC request, because the person asked;
+``dnc_list`` closes the lead without one, because the dialer only matched the number to a list).
 """
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
     "disqualified": {"status": "lost", "label": "Not qualified", "contact": True},
     "bad_number": {"status": "bad", "label": "Bad / wrong number", "contact": False},
     "dnc": {"status": "dnc", "label": "Do not contact", "contact": True},
+    "dnc_list": {"status": "dnc", "label": "On a do-not-call list", "contact": False},
     "drop": {"status": "open", "label": "Dropped / abandoned", "contact": False},
 }
 
@@ -34,7 +36,8 @@ GENERIC: List[tuple] = [
     ("NI", "Not interested", "no_sale"), ("NP", "No pitch", "no_sale"), ("DEC", "Declined", "no_sale"),
     ("CALLBK", "Scheduled callback", "callback"), ("CBHOLD", "Callback hold", "callback"),
     ("XFER", "Transferred", "appt"), ("APPT", "Appointment set", "appt"), ("SALE", "Sale made", "sale"),
-    ("DNC", "Do not call", "dnc"), ("DNCL", "Do not call (list)", "dnc"), ("DNCC", "Do not call (carrier)", "dnc"),
+    ("DNC", "Do not call", "dnc"), ("DNCL", "On a do-not-call list", "dnc_list"),
+    ("DNCC", "On a campaign do-not-call list", "dnc_list"),
     ("INFO", "Information given", "contact"), ("QUAL", "Qualified", "qualified"),
 ]
 

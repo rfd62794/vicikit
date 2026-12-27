@@ -1,10 +1,13 @@
 """Callbacks, compliance-aware click-to-dial and the agent screen-pop."""
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, List, Optional
 
 from ...platform.events import Event
 from .service_base import CrmError, norm_phone
+
+log = logging.getLogger(__name__)
 
 
 class CrmDialing:
@@ -178,6 +181,15 @@ class CrmDialing:
         self._audit(actor, "crm.dial.release", lead=lead_id, agent=agent, flow=flow, corr=dec.get("corr"))
         res["call_ref"] = ev.event_id if ev else None
         return res
+
+    def _list_match(self, lead: Dict[str, Any], code: str, call_id: Optional[str]) -> None:
+        """The dialer found the number on a do-not-call list: block it, without recording a request nobody made."""
+        fn = getattr((getattr(self.ctx, "extensions", {}) or {}).get("compliance"), "list_match", None)
+        for p in lead["contact"]["phones"] if callable(fn) else []:
+            try:
+                fn(p["phone"], code, campaign=lead.get("campaign") or "", ref=call_id or f"crm lead {lead['id']}")
+            except Exception:
+                log.exception("compliance list match failed for lead %s", lead["id"])
 
     def _request_dnc(self, actor, lead: Dict[str, Any], code: str, call_id: Optional[str]):
         """A DNC disposition is a revocation: tell compliance (it owns the lists) and stop all CRM follow-up."""

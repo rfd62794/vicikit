@@ -269,7 +269,7 @@ class CrmLeads:
         if status in ("won", "lost", "dnc", "bad"):
             changes["closed_at"] = t
             changes["next_action_at"] = None
-        if cat == "dnc":
+        if cat in ("dnc", "dnc_list"):
             changes["dnc"] = 1
         if D.CATEGORIES[cat]["contact"]:
             changes["contacts_made"] = (l.get("contacts_made") or 0) + 1
@@ -303,8 +303,11 @@ class CrmLeads:
             self._set_stage(l, pl, None, reason=f"disposition {d['code']}", actor=self._who(actor), ts=t, closed=status)
         if cat == "callback" and callback_at and not _from_event:
             self.schedule_callback(actor, lead_id, callback_at, owner=who, note=note or d["name"], call_id=call_id)
-        if cat == "dnc":
+        if cat in ("dnc", "dnc_list"):
             self.store.update("leads", lead_id, {"stage": "Do not contact"})
+        if cat == "dnc_list" and d["code"] in ("DNCL", "DNCC"):
+            self._list_match(self.lead(lead_id), d["code"], call_id)
+        elif cat == "dnc":
             self._request_dnc(actor, self.lead(lead_id), d["code"], call_id)
         if status in ("won", "lost", "dnc", "bad"):
             self.store.exec("UPDATE callbacks SET status='canceled', done_at=?, result=? WHERE lead_id=? AND status='pending'",

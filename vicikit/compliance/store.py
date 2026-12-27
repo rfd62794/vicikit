@@ -186,8 +186,12 @@ class ComplianceStore:
         if not is_valid(p):
             raise ValueError(f"not a valid NANP number: {phone!r}")
         with self.tx() as db:
-            cur = db.execute("INSERT OR IGNORE INTO internal_dnc(phone, scope, added_at, reason, source, ref) "
-                             "VALUES (?,?,?,?,?,?)", (p, scope, iso(at or utcnow()), reason, source, ref))
+            # A "stop everything" replaces a narrower reason: it blocks informational calls too.
+            cur = db.execute("INSERT INTO internal_dnc(phone, scope, added_at, reason, source, ref) "
+                             "VALUES (?,?,?,?,?,?) ON CONFLICT(phone, scope) DO UPDATE SET added_at=excluded.added_at, "
+                             "reason=excluded.reason, source=excluded.source, ref=excluded.ref "
+                             "WHERE excluded.reason LIKE 'revoke:all%' AND internal_dnc.reason NOT LIKE 'revoke:all%'",
+                             (p, scope, iso(at or utcnow()), reason, source, ref))
             return cur.rowcount > 0
 
     def internal_dnc(self, phone: str, scopes: Sequence[str] = ("*",)) -> List[Dict[str, Any]]:
