@@ -234,3 +234,27 @@ def test_agi_lookup_and_self_service(rt):
     assert run_agi(rt, "outage", ZIP="60601")["OUTAGE_KNOWN"] == "1" and run_agi(rt, "outage", ZIP="99999")["OUTAGE_KNOWN"] == "0"
     r = synthetic.contacts("clinic")[0]["rx"]
     assert run_agi(rt, "rx", RX=r)["RX_OK"] == "1" and run_agi(rt, "rx", RX="000000")["RX_OK"] == "0"
+
+
+def test_agi_prerecord_passes_announcement_to_gate(rt):
+    """All-party-consent states: the compliance prerecord gate allows recording only after the IVR's disclosure."""
+    from vicikit.platform import Decision
+    seen = []
+    rt.ctx.bus.register_gate("prerecord", lambda p: (seen.append(p.get("announced")),
+                                                     Decision(bool(p.get("announced")), [] if p.get("announced") else ["RECORDING_CONSENT:IL"]))[1],
+                             name="consent")
+    base = dict(ANI="3125550150", DID="3125550110", TENANT="clinic")
+    assert run_agi(rt, "prerecord", REC_ANNOUNCED="1", **base, **{"CDR(linkedid)": "2.1"})["REC_OK"] == "1"
+    assert run_agi(rt, "prerecord", **base, **{"CDR(linkedid)": "2.2"})["REC_OK"] == "0"
+    assert seen == [True, False]
+
+
+def test_dialplan_announces_before_recording():
+    from vicikit.modules.inbound import labgen
+    import inspect
+    src = inspect.getsource(labgen)
+    # announced only when the prompt really played
+    i_play, i_set, i_agi = (src.index("Playback(conf-now-recording)"),
+                            src.index('"${{PLAYBACKSTATUS}}"="SUCCESS"]?Set(REC_ANNOUNCED=1)'),
+                            src.index("AGI({AGI}/prerecord)"))
+    assert i_play < i_set < i_agi

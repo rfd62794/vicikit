@@ -56,14 +56,27 @@ class TransportError(VicidialError):
     """Network/HTTP failure talking to the server."""
 
 
+class WriteOutcomeUnknown(TransportError):
+    """A write request may have reached the server, but no answer came back
+    (read timeout, connection dropped mid-request). It was NOT retried, because
+    a replay could apply it twice (a second lead, a second dial). Check the
+    dialer state before trying again."""
+
+    def __init__(self, function: str, msg: str):
+        self.function = function
+        super().__init__(msg)
+
+
 class UiError(VicidialError):
     """Selenium flow failed (element missing, unexpected page, etc.).
 
     ``artifacts`` lists screenshot / HTML dump paths captured at failure time.
+    ``repeatable`` is False when the step must not be run again, because it may already have gone through.
     """
 
-    def __init__(self, message: str, artifacts=None):
+    def __init__(self, message: str, artifacts=None, repeatable: bool = True):
         self.artifacts = artifacts or []
+        self.repeatable = repeatable
         if self.artifacts:
             message += " [artifacts: " + ", ".join(self.artifacts) + "]"
         super().__init__(message)

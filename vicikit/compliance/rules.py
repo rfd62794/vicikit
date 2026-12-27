@@ -6,20 +6,28 @@ client config can tighten them (``compliance.rules`` overrides) but the
 3% abandon ceiling and the federal 8 am - 9 pm window can only be tightened,
 never loosened.
 
-LAB DEFAULTS, NOT LEGAL ADVICE. State entries are illustrative summaries of
-public compliance guides as of the pack date; every one is marked
-``verify: true``. Have counsel confirm what applies to each client, state
-and campaign before relying on any of it.
+State calling hours, no-call days and state holidays come from the
+``tcpa-hours`` library, which cites the statute or agency page behind each
+one. This file holds what that library doesn't: attempt caps in a form the
+gate can count, which states keep their own do-not-call list, and the
+company's own limits.
+
+LAB DEFAULTS, NOT LEGAL ADVICE. Have counsel confirm what applies to each
+client, state and campaign before relying on any of it.
 """
 from __future__ import annotations
 
 import copy
 import hashlib
 import json
-from datetime import date, timedelta
+from datetime import date
+from functools import lru_cache
+from importlib import resources
 from typing import Any, Dict, List, Optional
 
-RULEPACK_VERSION = "lab-2026.11.29"
+import tcpa_hours
+
+RULEPACK_VERSION = "lab-2026.12.26"
 
 ALL_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
@@ -41,38 +49,16 @@ FEDERAL = {
     "rnd_source": "47 CFR 64.1200(m): Reassigned Numbers Database safe harbor (lab uses a MOCK RND only)",
 }
 
-# Illustrative state rules (verify with counsel). windows: per-day "HH:MM-HH:MM" or None (no calls that day).
-STATES: Dict[str, Dict[str, Any]] = {
-    "FL": {"window": "08:00-20:00", "max_attempts_24h": 3, "dnc_list": True,
-           "source": "Florida Telephone Solicitation Act (Fla. Stat. 501.059, as amended 2021)"},
-    "OK": {"window": "08:00-20:00", "max_attempts_24h": 3, "dnc_list": True,
-           "source": "Oklahoma Telephone Solicitation Act (2022)"},
-    "MD": {"window": "08:00-20:00", "max_attempts_24h": 3,
-           "source": "Maryland Stop the Spam Calls Act (2023)"},
-    "TX": {"days": {"sun": "12:00-21:00"}, "window": "09:00-21:00", "dnc_list": True,
-           "source": "Texas Bus. & Com. Code ch. 301 (telephone solicitation hours)"},
-    "WA": {"window": "08:00-20:00", "source": "Washington RCW 80.36.390"},
-    "LA": {"window": "08:00-20:00", "days": {"sun": None}, "no_holidays": True, "dnc_list": True,
-           "source": "Louisiana telephone solicitation law (Sundays/holidays)"},
-    "AL": {"window": "08:00-20:00", "days": {"sun": None}, "no_holidays": True,
-           "source": "Alabama telephone solicitation law (Sundays/holidays)"},
-    "MS": {"window": "08:00-20:00", "days": {"sun": None}, "source": "Mississippi telephone solicitation law"},
-    "UT": {"window": "08:00-21:00", "days": {"sun": None}, "no_holidays": True,
-           "source": "Utah Telephone Fraud Prevention Act (Sundays/holidays)"},
-    "RI": {"window": "09:00-18:00", "days": {"sat": "10:00-17:00", "sun": None}, "no_holidays": True,
-           "source": "Rhode Island telephone sales solicitation law"},
-    "PA": {"window": "08:00-21:00", "days": {"sun": "13:30-21:00"}, "dnc_list": True,
-           "source": "Pennsylvania Telemarketer Registration Act"},
-    "CT": {"window": "09:00-20:00", "source": "Connecticut telemarketing law (2023 amendments)"},
-    "MA": {"window": "08:00-20:00", "dnc_list": True, "source": "Massachusetts telemarketing solicitation law"},
-    "CO": {"dnc_list": True, "source": "Colorado No-Call List Act"},
-    "IN": {"dnc_list": True, "source": "Indiana Telephone Privacy (DNC) list"},
-    "MO": {"dnc_list": True, "source": "Missouri No-Call list"},
-    "TN": {"dnc_list": True, "source": "Tennessee Do Not Call program"},
-    "WY": {"dnc_list": True, "source": "Wyoming DNC list"},
+# Attempt caps the gate counts. Texts and citations are the library's ``frequency_cap`` rows, and a test fails when
+# that library adds a cap that isn't here. The statutes count calls about one subject (Maine: completed calls); the
+# gate counts every attempt, which is stricter.
+STATE_CAPS: Dict[str, Dict[str, Any]] = {
+    "FL": {"max": 3, "hours": 24}, "MD": {"max": 3, "hours": 24}, "OK": {"max": 3, "hours": 24},
+    "OR": {"max": 3, "hours": 24}, "ME": {"max": 1, "hours": 8, "autodialed_only": True},
 }
-for _s in STATES.values():
-    _s["verify"] = True
+
+# States listed here as keeping their own do-not-call list (information for the rules page; verify with counsel).
+STATE_DNC_LISTS = ("CO", "FL", "IN", "LA", "MA", "MO", "OK", "PA", "TN", "TX", "WY")
 
 INTERNAL_DEFAULTS = {
     "window": None,                 # e.g. "09:00-20:00" company policy, applied on top of federal/state
@@ -81,6 +67,7 @@ INTERNAL_DEFAULTS = {
     "abandon_watch_pct": 2.5,       # warn (and stop raising dial level) from here
     "treat_unknown_line_as_wireless": True,
     "manual_ok_on_abandon_hold": True,
+    "emergency_states": [],         # states under a declared emergency now: LA and NY bar sales calls then
 }
 
 PURPOSES = ("telemarketing", "informational")
@@ -95,20 +82,47 @@ def _parse_window(s: Optional[str]):
     return a.strip(), b.strip()
 
 
-def us_holidays(year: int) -> Dict[date, str]:
-    """US federal holidays (actual dates, not observed shifts)."""
-    def nth(month, weekday, n):          # weekday 0=Mon
-        d = date(year, month, 1)
-        d += timedelta(days=(weekday - d.weekday()) % 7)
-        return d + timedelta(weeks=n - 1)
+@lru_cache(maxsize=1)
+def hours_library() -> str:
+    """The library's version and a hash of its rule and holiday files, so a pack's own hash changes when they do."""
+    h = hashlib.sha256()
+    data = resources.files("tcpa_hours").joinpath("data")
+    for name in ("rules/federal.json", "rules/states.json", "holidays.json",
+                 "phone_prefixes.csv", "zips.csv.gz"):
+        h.update(data.joinpath(*name.split("/")).read_bytes())
+    return f"tcpa-hours {tcpa_hours.__version__}#{h.hexdigest()[:12]}"
 
-    def last(month, weekday):
-        d = date(year + (month == 12), month % 12 + 1, 1) - timedelta(days=1)
-        return d - timedelta(days=(d.weekday() - weekday) % 7)
-    return {date(year, 1, 1): "New Year's Day", nth(1, 0, 3): "Martin Luther King Jr. Day",
-            nth(2, 0, 3): "Washington's Birthday", last(5, 0): "Memorial Day", date(year, 6, 19): "Juneteenth",
-            date(year, 7, 4): "Independence Day", nth(9, 0, 1): "Labor Day", nth(10, 0, 2): "Columbus Day",
-            date(year, 11, 11): "Veterans Day", nth(11, 3, 4): "Thanksgiving Day", date(year, 12, 25): "Christmas Day"}
+
+def _state_codes(value: Any) -> List[str]:
+    """State codes from a list or a comma-separated string. An unknown one is an error: a typo here allows calls."""
+    codes = [c.strip().upper() for c in (value.split(",") if isinstance(value, str) else value or [])]
+    unknown = [c for c in codes if c and c not in tcpa_hours.state_records()]
+    if unknown:
+        raise ValueError(f"emergency_states: use two-letter state codes, not {', '.join(unknown)}")
+    return sorted(set(codes) - {""})
+
+
+def hours_text(state: str, autodialed: bool = True) -> str:
+    """The library's hours for one state in words, like ``mon-sat 09:00-19:00, no sun, no holidays``."""
+    rule = tcpa_hours.state_rules().get(state)
+    if rule is None or (rule.autodialer_only and not autodialed):
+        return "federal hours"
+    days = [", ".join(f"{a:%H:%M}-{b:%H:%M}" for a, b in rule.spans(i, False, autodialed)) for i in range(7)]
+    parts, i = [], 0
+    while i < 7:
+        j = i
+        while j < 6 and days[j + 1] == days[i]:
+            j += 1
+        name = ALL_DAYS[i] if i == j else f"{ALL_DAYS[i]}-{ALL_DAYS[j]}"
+        parts.append(f"{name} {days[i]}" if days[i] else f"no {name}")
+        i = j + 1
+    if rule.holidays_banned:
+        parts.append("no holidays")
+    elif rule.holiday_windows:
+        parts.append("holidays " + ", ".join(f"{a:%H:%M}-{b:%H:%M}" for a, b in rule.holiday_windows))
+    if rule.emergency_banned:
+        parts.append("none in a declared emergency")
+    return ", ".join(parts)
 
 
 def _hm(s: str) -> int:
@@ -122,11 +136,10 @@ class RulePack:
     def __init__(self, overrides: Optional[Dict[str, Any]] = None):
         o = copy.deepcopy(overrides or {})
         self.federal = copy.deepcopy(FEDERAL)
-        self.states = copy.deepcopy(STATES)
         self.internal = dict(INTERNAL_DEFAULTS)
         self.internal.update(o.get("internal") or {})
-        for st, rule in (o.get("states") or {}).items():
-            self.states.setdefault(st.upper(), {}).update(rule)
+        self.internal["emergency_states"] = _state_codes(self.internal.get("emergency_states"))
+        self.states = self._states({k.upper(): v for k, v in (o.get("states") or {}).items()})
         fed = o.get("federal") or {}
         # Tighten-only knobs
         if "abandon_ceiling_pct" in fed:
@@ -141,6 +154,22 @@ class RulePack:
         self.version = o.get("version") or RULEPACK_VERSION
         self.sha256 = hashlib.sha256(json.dumps(self.as_dict(include_hash=False), sort_keys=True).encode()).hexdigest()
 
+    @staticmethod
+    def _states(overrides: Dict[str, Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+        """Every state with a rule. Client overrides (``window``, ``days``, ``no_holidays``, ``max_attempts_24h``)
+        are kept apart in ``client`` and apply on top, so they can tighten a state's rule and never loosen it."""
+        records, out = tcpa_hours.state_records(), {}
+        for st in sorted(set(tcpa_hours.state_rules()) | set(STATE_CAPS) | set(STATE_DNC_LISTS) | set(overrides)):
+            rec = records.get(st, {})
+            out[st] = {"hours": hours_text(st, False), "hours_autodialed": hours_text(st, True),
+                       "dnc_list": bool(overrides.get(st, {}).get("dnc_list", st in STATE_DNC_LISTS)), "source": rec.get("citation", ""),
+                       "retrieved": rec.get("retrieved", ""), "verify": True}
+            if st in STATE_CAPS:
+                out[st]["cap"] = dict(STATE_CAPS[st])
+            if st in overrides:
+                out[st]["client"] = copy.deepcopy(overrides[st])
+        return out
+
     @property
     def abandon_ceiling(self) -> float:
         return float(self.federal["abandon_ceiling_pct"])
@@ -151,7 +180,8 @@ class RulePack:
 
     def as_dict(self, include_hash: bool = True) -> Dict[str, Any]:
         d = {"version": getattr(self, "version", RULEPACK_VERSION), "federal": self.federal, "states": self.states,
-             "internal": self.internal, "disclaimer": "Lab defaults, not legal advice. State rules marked verify=true."}
+             "internal": self.internal, "hours_library": hours_library(),
+             "disclaimer": "Lab defaults, not legal advice. State rules marked verify=true."}
         if include_hash:
             d["sha256"] = self.sha256
         return d
@@ -160,44 +190,41 @@ class RulePack:
         return f"{self.version}#{self.sha256[:12]}"
 
     # ------------------------------------------------------------- windows
-    def windows_for(self, state: Optional[str], day: date) -> List[Dict[str, Any]]:
-        """Every window that applies on ``day`` for a state (federal, state, internal). None = no calls."""
+    def own_windows(self, state: Optional[str], day: date) -> List[Dict[str, Any]]:
+        """The windows set here on top of the library's state rules: federal, client and company. None = no calls."""
         dow = ALL_DAYS[day.weekday()]
         out = [{"rule": "federal", "window": (self.federal["window"]["start"], self.federal["window"]["end"]),
                 "source": self.federal["source"]}]
-        st = self.states.get((state or "").upper())
-        if st:
-            w = _parse_window(st["window"]) if st.get("window") else None
-            if "days" in st and dow in st["days"]:
-                w = _parse_window(st["days"][dow])
-                if w is None:
-                    out.append({"rule": f"state:{state}", "window": None, "source": st.get("source", ""),
-                                "why": f"no telephone solicitation on {dow.title()} in {state}"})
-                    return out + self._internal_windows()
-            if st.get("no_holidays") and day in us_holidays(day.year):
-                out.append({"rule": f"state:{state}", "window": None, "source": st.get("source", ""),
-                            "why": f"{us_holidays(day.year)[day]}: no solicitation on holidays in {state}"})
-                return out + self._internal_windows()
-            if w:
-                out.append({"rule": f"state:{state}", "window": w, "source": st.get("source", "")})
-        return out + self._internal_windows()
-
-    def _internal_windows(self):
+        c = (self.states.get((state or "").upper()) or {}).get("client")
+        if c:
+            w, why = _parse_window(c["window"]) if c.get("window") else None, None
+            if dow in (c.get("days") or {}):
+                w = _parse_window(c["days"][dow])
+                why = None if w else f"client policy: no calls on {dow.title()} in {state}"
+            if c.get("no_holidays") and day in tcpa_hours.state_holidays(state, day.year):
+                w, why = None, f"client policy: no calls on holidays in {state}"
+            if w or why:
+                out.append({"rule": f"client:{state}", "window": w, "source": c.get("source", "client policy"),
+                            **({"why": why} if why else {})})
         w = self.internal.get("window")
-        return [{"rule": "internal", "window": _parse_window(w), "source": "internal policy"}] if w else []
+        if w:
+            out.append({"rule": "internal", "window": _parse_window(w), "source": "internal policy"})
+        return out
 
-    def attempt_cap(self, states: List[str]) -> Optional[Dict[str, Any]]:
-        caps = []
+    def attempt_caps(self, states: List[str], autodialed: bool = True) -> List[Dict[str, Any]]:
+        """Every cap that applies: ``{"max", "hours", "rule", "source"}``."""
+        out = []
         for s in states:
-            c = (self.states.get(s) or {}).get("max_attempts_24h")
-            if c:
-                caps.append((int(c), f"state:{s}", (self.states[s] or {}).get("source", "")))
+            r = self.states.get(s) or {}
+            cap, client = r.get("cap"), (r.get("client") or {}).get("max_attempts_24h")
+            if cap and (autodialed or not cap.get("autodialed_only")):
+                out.append({"max": cap["max"], "hours": cap["hours"], "rule": f"state:{s}", "source": r["source"]})
+            if client:
+                out.append({"max": int(client), "hours": 24, "rule": f"client:{s}", "source": "client policy"})
         if self.internal.get("max_attempts_24h"):
-            caps.append((int(self.internal["max_attempts_24h"]), "internal", "internal policy"))
-        if not caps:
-            return None
-        n, rule, src = min(caps)
-        return {"max": n, "rule": rule, "source": src}
+            out.append({"max": int(self.internal["max_attempts_24h"]), "hours": 24, "rule": "internal",
+                        "source": "internal policy"})
+        return out
 
     def state_dnc_states(self) -> List[str]:
         return sorted(s for s, r in self.states.items() if r.get("dnc_list"))

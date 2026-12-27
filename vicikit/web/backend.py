@@ -133,7 +133,8 @@ class SeleniumBackend(VicidialBackend):
                 P.ListAddPage(self.session).add(vals)
         return OpResult(ok=True, message="LIST ADDED (ui)", id=str(list_id))
 
-    @ui_step("update_list")
+    # a plain field update is idempotent; reset_list is a one-shot action, so it is never replayed
+    @ui_step("update_list", retry=lambda a, kw: not kw.get("reset_list"))
     def update_list(self, list_id, *, reset_list=False, **fields) -> OpResult:
         if reset_list:
             fields["reset_list"] = "Y"
@@ -170,7 +171,8 @@ class SeleniumBackend(VicidialBackend):
                                 dial_statuses=[s for s in d.get("dial_statuses", "").split() if s and s != "-"]))
         return out
 
-    @ui_step("update_campaign")
+    # reset_hopper=Y is a one-shot action: never replay it after a half-finished submit
+    @ui_step("update_campaign", retry=lambda a, kw: str(kw.get("reset_hopper", "")).upper() != "Y")
     def update_campaign(self, campaign_id, **fields) -> OpResult:
         vals = {_CAMPAIGN_ALIASES.get(k, k): v for k, v in fields.items()}
         P.CampaignPage(self.session).update(campaign_id, vals)

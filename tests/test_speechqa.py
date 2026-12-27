@@ -333,3 +333,20 @@ def test_real_whisper_roundtrip(tmp_path):
         assert card.result("recording_notice").passed and card.result("greeting").passed and card.result("prohibited_language").passed
         assert tu.wer(" ".join(t.text for t in sc.turns), res["transcript"].text()) < 0.25
         assert card.score >= 70
+
+
+def test_cli_report_live_agent_without_persona(ctx, monkeypatch):
+    """Live recordings (the inbound lab) carry no synthetic persona; the report must still print."""
+    from click.testing import CliRunner
+    import vicikit.platform.cli as pcli
+    from vicikit.modules.speechqa import engine as eng
+    monkeypatch.setattr(pcli, "platform_ctx", lambda *a, **k: ctx)
+    svc = eng.get(ctx)
+    real = svc.agents
+    monkeypatch.setattr(svc, "agents", lambda *a, **k: real(*a, **k) + [
+        {"agent": "1102", "persona": None, "calls": 3, "avg_score": None, "pass_rate": None,
+         "critical_flags": 0, "open_coaching": 0}])
+    from vicikit.modules.speechqa.cli import group
+    res = CliRunner().invoke(group(), ["report"])
+    assert res.exit_code == 0, res.output
+    assert "1102" in res.output and "pass=n/a" in res.output

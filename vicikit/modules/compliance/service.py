@@ -35,7 +35,11 @@ log = logging.getLogger(__name__)
 
 # States that require all-party consent to record a call (lab summary; every entry needs counsel review).
 ALL_PARTY_STATES = ["CA", "CT", "DE", "FL", "IL", "MD", "MA", "MI", "MT", "NV", "NH", "OR", "PA", "WA"]
-DEFAULT_DNC_DISPOSITIONS = ["DNC", "DNCL", "DNCC", "REVOKE", "STOP"]
+# Codes that mean the person asked.
+DEFAULT_DNC_DISPOSITIONS = ["DNC", "REVOKE", "STOP"]
+# Codes VICIdial sets when a number matches its own do-not-call list, or one campaign's. The number is blocked, but
+# nobody asked for anything on the call, so the consent ledger gets no request.
+LIST_MATCH_DISPOSITIONS = {"DNCL": "*", "DNCC": "campaign"}
 COUNT_DDL = """CREATE TABLE IF NOT EXISTS call_counts (hour TEXT NOT NULL, campaign TEXT NOT NULL,
   answered INTEGER NOT NULL DEFAULT 0, abandoned INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (hour, campaign))"""
 
@@ -128,7 +132,7 @@ class ComplianceService:
             cb = self.plane.gate.check(DialRequest(phone=ani, campaign=campaign, purpose="informational",
                                                    category="callback", dial_mode="manual", flow="inbound_callback",
                                                    caller="preroute"), record=False, record_attempt=False)
-            data = {"compliance": {"on_internal_dnc": bool(self.store.internal_dnc(ani, ("*", seller))),
+            data = {"compliance": {"on_internal_dnc": bool(self.store.internal_dnc(ani, ("*", seller, f"campaign:{campaign}"))),
                                    "callback_ok": cb.allowed, "callback_blocked_by": cb.reasons}}
         return BusDecision(not reasons, reasons, data=data)
 
@@ -144,8 +148,9 @@ class ComplianceService:
     def gate_export(self, p: Dict[str, Any]) -> BusDecision:
         phones = [normalize(x) for x in (p.get("phones") or [])]
         bad = []
+        scopes = ("*", f"campaign:{p.get('campaign') or ''}", *set(self.plane.gate.sellers.values()))
         for ph in phones:
-            if self.store.internal_dnc(ph, ("*",)) or self.store.internal_dnc(ph, tuple(set(self.plane.gate.sellers.values()))):
+            if self.store.internal_dnc(ph, scopes):
                 bad.append(ph)
         return BusDecision(not bad, [f"EXPORT_SUPPRESSED:{len(bad)}"] if bad else [],
                            data={"compliance": {"checked": len(phones), "suppressed": len(bad),
@@ -198,6 +203,18 @@ class ComplianceService:
                              channel="agent", evidence=f"{e.call_id} disposition={e.data.get('disposition')}",
                              actor="bus:disposition", occurred_at=datetime.fromtimestamp(e.ts, timezone.utc), publish=True)
                 n["dnc"] += 1
+        elif e.type == "call.dispositioned" and str((e.data or {}).get("disposition", "")).upper() in LIST_MATCH_DISPOSITIONS:
+            phone = normalize((e.dnis if e.direction == "outbound" else e.ani) or e.ani or e.dnis or "")
+            if self.list_match(phone, e.data["disposition"], campaign=camp, ref=e.call_id or "",
+                               at=datetime.fromtimestamp(e.ts, timezone.utc)):
+                n["dnc"] += 1
+
+    def list_match(self, phone: str, code: str, *, campaign: str = "", ref: str = "", at: Optional[datetime] = None) -> bool:
+        """Block a number the dialer found on a do-not-call list. True when that is new."""
+        code = code.upper()
+        scope = f"campaign:{campaign}" if LIST_MATCH_DISPOSITIONS[code] == "campaign" and campaign else "*"
+        return is_valid(phone) and self.store.add_internal_dnc(phone, scope=scope, reason=f"list_match:{code}",
+                                                               source="dialer", ref=ref, at=at)
 
     def _abandon_provider(self, campaign: str) -> Dict[str, Any]:
         self.sync_events()

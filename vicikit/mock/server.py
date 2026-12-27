@@ -312,6 +312,8 @@ def create_app(state: MockState = None, user: str = DEMO_USER, password: str = D
 
         if fn == "add_list":
             lid = a.get("list_id", "")
+            if not (2 <= len(a.get("list_name", "")) <= 30):   # matches the lab: list_name is 2..30 characters
+                return text(f"ERROR: add_list YOU MUST USE ALL REQUIRED FIELDS - {user}|{lid}|{a.get('list_name', '')}")
             if lid in d["lists"]:
                 return text(f"ERROR: add_list LIST ALREADY EXISTS - {user}|{lid}")
             if a.get("campaign_id") not in d["campaigns"]:
@@ -526,7 +528,7 @@ def create_app(state: MockState = None, user: str = DEMO_USER, password: str = D
             try:
                 u, _, p = base64.b64decode(h[6:]).decode().partition(":")
                 return login_ok(u, p)
-            except Exception:
+            except ValueError:   # bad base64 (binascii.Error) or non-UTF-8 bytes (UnicodeDecodeError)
                 return False
         auth = request.authorization
         return bool(auth and login_ok(auth.username, auth.password))

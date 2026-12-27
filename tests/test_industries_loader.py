@@ -137,3 +137,11 @@ def test_presets_pages(dash):
         assert "Synthetic leads" in d.get_data(as_text=True) and "vici industries load" in d.get_data(as_text=True)
     assert dash.get("/m/industries/nope").status_code == 404
     assert dash.get("/m/industries/solar?n=3").status_code == 200
+
+
+def test_list_names_fit_vicidial_limit():
+    from vicikit.industries import loader, registry
+    for p in registry.presets().values():
+        for item in loader.plan(p)["lists"]:
+            assert 2 <= len(item["name"]) <= loader.LIST_NAME_MAX, item
+            assert "(" not in item["name"]

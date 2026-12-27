@@ -12,6 +12,7 @@ modify_lists, modify_campaigns, view reports ...).
 from __future__ import annotations
 
 import logging
+import ssl
 import time
 from typing import Dict, List, Optional, Sequence
 from urllib.parse import urljoin
@@ -19,7 +20,7 @@ from urllib.parse import urljoin
 import requests
 
 from ..backend import VicidialBackend
-from ..errors import ApiError, TransportError
+from ..errors import ApiError, TransportError, WriteOutcomeUnknown
 from ..models import (LEAD_FIELDS, AgentStatus, CallLogEntry, Campaign, HopperEntry, Lead,
                       LeadSearchResult, ListInfo, OpResult, Recording, UserGroup, VUser, _num)
 from ..redact import redact
@@ -29,6 +30,45 @@ log = logging.getLogger(__name__)
 
 NON_AGENT_PATH = "/vicidial/non_agent_api.php"
 AGENT_PATH = "/agc/api.php"
+
+# API functions that only read. Every other function (add_lead, update_*, add_dnc_phone,
+# external_dial, pause_code, logout ...) may change dialer state, so it is treated as a write.
+READ_ONLY_FUNCTIONS = frozenset({
+    "version", "agent_campaigns", "agent_status", "campaigns_list", "hopper_list", "lead_all_info",
+    "lead_search", "list_info", "logged_in_agents", "phone_number_log", "recording_lookup",
+    "user_details", "users_list", "call_dispo_report", "lead_field_info", "in_group_status",
+    "callid_info", "did_log_export", "agent_stats_export", "call_status_stats",
+    "user_group_status", "blind_monitor_list",
+})
+
+
+def _never_sent(exc: BaseException) -> bool:
+    """True when the request certainly did not reach the server: the TCP
+    connect timed out or was refused, the host name did not resolve, or the
+    server's certificate was not accepted.
+    A read timeout or a connection dropped mid-request returns False: the
+    server may already have acted on it."""
+    if isinstance(exc, requests.ConnectTimeout):
+        return True
+    if isinstance(exc, requests.Timeout):          # ReadTimeout: request was sent
+        return False
+    try:
+        from urllib3.exceptions import NewConnectionError, NameResolutionError  # type: ignore
+        pre = (NewConnectionError, NameResolutionError)
+    except ImportError:  # pragma: no cover - urllib3 < 2
+        from urllib3.exceptions import NewConnectionError  # type: ignore
+        pre = (NewConnectionError,)
+    seen, todo = set(), [exc]
+    while todo:
+        e = todo.pop()
+        if e is None or id(e) in seen:
+            continue
+        seen.add(id(e))
+        if isinstance(e, (*pre, ssl.SSLCertVerificationError)):     # a bad certificate ends it before the request
+            return True
+        # reason is an exception in urllib3 but a plain string on ssl.SSLError
+        todo += [x for x in (getattr(e, "reason", None), e.__cause__, *e.args) if isinstance(x, BaseException)]
+    return False
 
 
 def _lead_id(v) -> str:
@@ -75,6 +115,8 @@ class ApiBackend(VicidialBackend):
         secrets = [str(full[k]) for k in secret_keys if full.get(k)]
         # add_user/copy_user echo the new password in their SUCCESS line: never let it reach logs or results
         echoed = [str(full[k]) for k in ("agent_pass", "phone_pass") if full.get(k) and len(str(full[k])) >= 3]
+        function = str(params.get("function") or "")
+        read_only = function in READ_ONLY_FUNCTIONS
         shown = redact(url, secrets)
         attempt = 0
         while True:
@@ -87,16 +129,27 @@ class ApiBackend(VicidialBackend):
                 else:
                     r = self.session.get(url, params=full, timeout=self.timeout, verify=self.verify_tls)
             except requests.RequestException as e:
-                # Only connection-level failures are retried; a request that
-                # reached the server is never replayed.
-                if isinstance(e, (requests.ConnectionError, requests.Timeout)) and attempt <= self.retries:
+                # Reads are retried on any connection failure or timeout. A write
+                # (every function not in READ_ONLY_FUNCTIONS) is retried only when
+                # the request never reached the server; after a read timeout or a
+                # dropped connection it may already be applied, so a replay could
+                # add a second lead or place a second dial.
+                kind = type(e).__name__
+                replay_safe = read_only or _never_sent(e)
+                if isinstance(e, (requests.ConnectionError, requests.Timeout)) and replay_safe and attempt <= self.retries:
                     time.sleep(min(2 ** attempt, 10) * 0.25)
                     continue
-                failure = f"{shown}: {type(e).__name__}: {redact(e, secrets)}"
+                if replay_safe:
+                    failure = TransportError(f"{shown}: {kind}: {redact(e, secrets)}")
+                else:
+                    log.warning("%s %s: no answer after sending; not retried (may have been applied)",
+                                function or "?", kind)
+                    failure = WriteOutcomeUnknown(function or "?", f"{shown}: {function or '?'} outcome unknown "
+                                                  f"({kind}); not retried, check the dialer before trying again")
             if failure:
                 # Raised outside the except block on purpose: the requests exception holds the URL and body,
                 # so it must not travel along as __cause__ or __context__.
-                raise TransportError(failure)
+                raise failure
             if r.status_code == 401:
                 raise TransportError(f"{shown}: HTTP 401 (bad API user/pass?)")
             if r.status_code >= 400:

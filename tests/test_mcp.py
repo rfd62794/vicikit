@@ -238,3 +238,14 @@ def test_report_tool_is_scoped(gw):
     assert r["rows"] and {x["campaign"] for x in r["rows"]} == {"SIMSALES"}
     full = gw.report(CLIENTS["desk"], {"by": ["campaign"]})
     assert {x["campaign"] for x in full["rows"]} == {"SIMSALES", "SIMRETN"}
+
+
+def test_propose_unknown_job_is_refused(gw):
+    from vicikit.jobs.runner import JobRunner
+    if gw.svc.runner is None:
+        class _R:
+            jobs = []
+            get = JobRunner.get
+        gw.svc.runner = _R()
+    r = gw.propose_job(CLIENTS["desk"], "no-such-job", "enable")
+    assert r["status"] == "refused" and "no job named" in r["problems"][0]

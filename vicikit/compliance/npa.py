@@ -9,12 +9,18 @@ the zones that may apply and the calling-window check uses the most
 restrictive overlap. Unknown area codes fall back to the lead's state, and
 then to every US zone (the strictest possible window).
 
+The ``tcpa-hours`` library's own area-code data is read too, and the zones from
+both are used together, so a gap in one is covered by the other.
+
 Not legal advice: a production system should use a licensed, current
 NPA-NXX / ported-number / time-zone source.
 """
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Sequence
+from functools import lru_cache
+from typing import Dict, List, Optional, Sequence, Tuple
+
+from tcpa_hours import location
 
 ET, CT, MT, AZ, PT = "America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles"
 AK, HI, PR = "America/Anchorage", "Pacific/Honolulu", "America/Puerto_Rico"
@@ -100,7 +106,7 @@ NPA_ZONES: Dict[str, List[str]] = {
     "850": [ET, CT], "305": [ET], "904": [ET], "813": [ET],
     "915": [MT], "432": [CT], "806": [CT],
     "219": [CT], "317": [IN_ET], "260": [IN_ET], "765": [IN_ET], "574": [IN_ET], "812": [IN_ET, CT], "930": [IN_ET, CT],
-    "270": [CT], "364": [CT], "502": [KY_ET], "859": [KY_ET], "606": [KY_ET, CT],
+    "270": [CT, KY_ET], "364": [CT, KY_ET], "502": [KY_ET], "859": [KY_ET], "606": [KY_ET, CT],
     "615": [CT], "629": [CT], "901": [CT], "731": [CT], "931": [CT, ET], "865": [ET], "423": [ET, CT],
     "208": [ID_MT, PT], "986": [ID_MT, PT],
     "316": [CT], "913": [CT], "620": [CT, MT], "785": [CT, MT],
@@ -115,8 +121,19 @@ def npa(number: str) -> str:
     return number[:3] if len(number) >= 10 else ""
 
 
+@lru_cache(maxsize=1024)
+def _library_npa(code: str) -> Tuple[Optional[str], Tuple[str, ...]]:
+    """The library's state and zones for an area code; nothing for codes with no US location."""
+    try:
+        found, _ = location.from_phone(code + "5550100")
+    except location.LocationError:
+        return None, ()
+    return (found[0].state if found else None), tuple(c.timezone for c in found)
+
+
 def state_for(number: str) -> Optional[str]:
-    return NPA_STATE.get(npa(number))
+    code = npa(number)
+    return NPA_STATE.get(code) or _library_npa(code)[0]
 
 
 def zones_for(number: str, lead_state: Optional[str] = None) -> Dict[str, object]:
@@ -127,7 +144,7 @@ def zones_for(number: str, lead_state: Optional[str] = None) -> Dict[str, object
     (the stricter overlap wins), which is the conservative reading.
     """
     code = npa(number)
-    st = NPA_STATE.get(code)
+    st = state_for(number)
     zones: List[str] = []
     basis = []
     if code in NPA_ZONES:
@@ -136,9 +153,11 @@ def zones_for(number: str, lead_state: Optional[str] = None) -> Dict[str, object
     elif st:
         zones += STATE_ZONES.get(st, [])
         basis.append(f"area code {code} ({st})")
+    zones += _library_npa(code)[1]
     ls = (lead_state or "").upper().strip()
-    if ls and ls in STATE_ZONES and ls != st:
-        zones += STATE_ZONES[ls]
+    address_zones = STATE_ZONES.get(ls, []) + sorted(location.state_zones().get(ls, ()))
+    if address_zones and ls != st:
+        zones += address_zones
         basis.append(f"address state {ls}")
     if not zones:
         zones = list(ALL_US_ZONES)

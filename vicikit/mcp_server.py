@@ -298,7 +298,7 @@ class McpGateway:
             return {"status": "refused", "problems": ["no job runner attached"]}
         try:
             sj = r.get(job)
-        except Exception:
+        except ConfigError:
             return {"status": "refused", "problems": [f"no job named {job}"]}
         acts = {"enable": ("enabled", sj.enabled, True), "disable": ("enabled", sj.enabled, False),
                 "dry_run_on": ("dry_run", sj.dry_run, True), "dry_run_off": ("dry_run", sj.dry_run, False),

@@ -95,7 +95,10 @@ class InboundRuntime:
     async def _agi_prerecord(self, a: AgiSession):
         if not self.cfg.get("recording", True):
             return await a.set("REC_OK", 0)
-        d = await self._gate("prerecord", a)
+        # the dialplan plays a recording disclosure first and sets REC_ANNOUNCED=1; an all-party-consent state
+        # (compliance prerecord gate) only allows the recording when that announcement was played
+        announced = (await a.get("REC_ANNOUNCED")) == "1"
+        d = await self._gate("prerecord", a, {"announced": announced})
         await a.set("REC_OK", 1 if d.allowed else 0)
 
     async def _agi_lookup(self, a: AgiSession):

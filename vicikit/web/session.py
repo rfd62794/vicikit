@@ -424,23 +424,27 @@ class WebSession:
         return text
 
 
-def ui_step(label: str, retry: bool = True):
+def ui_step(label: str, retry=True):
     """Decorator for backend methods: retries transient Selenium errors with
     backoff, and on final failure captures artifacts and raises UiError.
 
     Use ``retry=False`` for non-idempotent steps (e.g. adding a lead) so a
-    half-finished attempt is never repeated.
+    half-finished attempt is never repeated. ``retry`` may also be a callable
+    ``(args, kwargs) -> bool`` for steps that are idempotent only for some
+    arguments (an update that also fires a one-shot action such as a list reset).
     """
     def deco(fn: Callable):
         @functools.wraps(fn)
         def wrapper(self, *a, **kw):
             sess: WebSession = self.session
-            attempts = (sess.retries + 1) if retry else 1
+            may_retry = retry(a, kw) if callable(retry) else retry
+            attempts = (sess.retries + 1) if may_retry else 1
             last = None
             for i in range(1, attempts + 1):
                 try:
                     return fn(self, *a, **kw)
-                except UiError:
+                except UiError as e:
+                    e.repeatable = e.repeatable and bool(may_retry)
                     raise
                 except RETRYABLE + ((WebDriverException,) if HAVE_SELENIUM else ()) as e:
                     last = e
@@ -448,6 +452,6 @@ def ui_step(label: str, retry: bool = True):
                     if i < attempts:
                         time.sleep(0.5 * i)
             raise UiError(f"{label} failed after {attempts} attempt(s): {last.__class__.__name__}: "
-                          f"{getattr(last, 'msg', '') or last}", sess.capture(label))
+                          f"{getattr(last, 'msg', '') or last}", sess.capture(label), repeatable=bool(may_retry))
         return wrapper
     return deco

@@ -229,13 +229,14 @@ class ComplianceGate:
             add("rnd", "skip", "no consent relied on")
 
         # 8. calling window
-        w = eval_window(self.rules, phone, at, req.lead_state)
+        autodialed = req.dial_mode != "manual"
+        w = eval_window(self.rules, phone, at, req.lead_state, autodialed=autodialed)
         nxt = None
         if w["ok"]:
             add("calling_window", "pass", f"inside every window ({w['basis']})", zones=w["zones"])
         else:
             b = w["blocking"]
-            nx = next_open(self.rules, phone, at, req.lead_state)
+            nx = next_open(self.rules, phone, at, req.lead_state, autodialed=autodialed)
             nxt = iso(nx) if nx else None
             add("calling_window", "block", f"{b['rule']}: {b['why']} (local {b['local']}; {w['basis']})",
                 code="OUTSIDE_CALLING_WINDOW", zones=w["zones"], next_open=nxt)
@@ -244,13 +245,15 @@ class ComplianceGate:
                 code="CROSS_STATE")
 
         # 9. state attempt caps
-        cap = self.rules.attempt_cap(states)
-        if cap:
-            n = self.store.attempts_since(phone, at - timedelta(hours=24))
+        caps = [(c, self.store.attempts_since(phone, at - timedelta(hours=c["hours"])))
+                for c in self.rules.attempt_caps(states, autodialed)]
+        if caps:
+            cap, n = min(caps, key=lambda x: x[0]["max"] - x[1])       # the one with the least room left
             if n >= cap["max"]:
-                add("attempt_cap", "block", f"{n} attempts in 24 h (max {cap['max']}, {cap['rule']})", code="ATTEMPT_CAP")
+                add("attempt_cap", "block", f"{n} attempts in {cap['hours']} h (max {cap['max']}, {cap['rule']})",
+                    code="ATTEMPT_CAP")
             else:
-                add("attempt_cap", "pass", f"{n}/{cap['max']} attempts in 24 h ({cap['rule']})")
+                add("attempt_cap", "pass", f"{n}/{cap['max']} attempts in {cap['hours']} h ({cap['rule']})")
 
         # 10. abandon guard
         ab = self.abandon.status(req.campaign)

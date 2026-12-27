@@ -11,7 +11,6 @@ import pytest
 from vicikit.compliance import CompliancePlane, DialRequest, RulePack
 from vicikit.compliance.consent import business_days_between
 from vicikit.compliance.npa import zones_for
-from vicikit.compliance.rules import us_holidays
 from vicikit.compliance.scrub import scrub
 from vicikit.compliance.synthetic import SELLERS, generate
 
@@ -170,7 +169,6 @@ def test_rulepack_tighten_only():
     assert r.abandon_ceiling == 3.0 and r.federal["window"] == {"start": "08:00", "end": "21:00"}
     r2 = RulePack({"federal": {"abandon_ceiling_pct": 2.0}, "internal": {"window": "09:00-20:00"}})
     assert r2.abandon_ceiling == 2.0 and r2.sha256 != r.sha256
-    assert len(us_holidays(2026)) == 11
 
 
 def test_shadow_mode_logs_but_allows(plane):

@@ -14,6 +14,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from tcpa_hours import state_holidays
+
 from ...platform.events import Event, call_id
 
 
@@ -28,12 +30,13 @@ def seed(svc, *, leads: int = 3000, federal_size: int = 30000, rng_seed: int = 2
 
 
 def business_time(now: Optional[datetime] = None) -> datetime:
-    """Latest weekday 18:00 UTC (1 pm ET / 10 am PT) not after ``now``: inside every US calling window."""
+    """Latest weekday 18:00 UTC (1 pm ET / 10 am PT) not after ``now``: inside every US calling window.
+    Holidays are skipped because some states bar calls on them."""
     now = now or datetime.now(timezone.utc)
     t = now.replace(hour=18, minute=0, second=0, microsecond=0)
     if t > now:
         t -= timedelta(days=1)
-    while t.weekday() >= 5:
+    while t.weekday() >= 5 or any(t.date() in state_holidays(s, t.year) for s in ("AL", "LA", "NE", "PA", "RI", "UT")):
         t -= timedelta(days=1)
     return t
 

@@ -56,13 +56,21 @@ def campaign_settings(p: Dict[str, Any]) -> Dict[str, str]:
     return {k: v for k, v in out.items() if k in CAMPAIGN_SETTING_KEYS}
 
 
+LIST_NAME_MAX = 30   # VICIdial vicidial_lists.list_name; add_list answers "YOU MUST USE ALL REQUIRED FIELDS" when longer
+
+
+def list_name(campaign_id: str, tier: str, list_type: str) -> str:
+    """``<campaign> <tier> <list_type>`` cut to VICIdial's 30 characters (the API also strips parentheses)."""
+    return f"{campaign_id} {tier} {list_type}"[:LIST_NAME_MAX].rstrip()
+
+
 def plan(p: Dict[str, Any], *, leads: int = 20, seed: int = 20261129, activate: bool = False) -> Dict[str, Any]:
     """What ``load`` would do. Read-only; no backend needed."""
     ids = registry.list_ids(p)
     return {"industry": p["name"], "slot": p["lab"]["slot"], "campaign_id": p["lab"]["campaign_id"],
             "campaign_name": p["campaign"].get("campaign_name", p["title"]), "settings": campaign_settings(p),
             "lists": [{"list_id": ids[t["tier"]], "tier": t["tier"], "list_type": t["list_type"],
-                       "name": f"{p['lab']['campaign_id']} {t['tier']} ({t['list_type']})", "active": bool(activate)}
+                       "name": list_name(p['lab']['campaign_id'], t['tier'], t['list_type']), "active": bool(activate)}
                       for t in p["lists"]],
             "leads": int(leads), "seed": seed, "synthetic_only": True}
 

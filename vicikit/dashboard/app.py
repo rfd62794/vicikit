@@ -13,6 +13,7 @@ from flask import Flask, abort, flash, g, redirect, render_template, request, se
 from ..jobs.runner import JobRunner
 from ..core import Actor
 from ..core.audit import AuditLog
+from ..errors import ConfigError
 from ..core.guardrails import GuardrailViolation
 from ..core.service import AdminService, Change, campaign_value
 from .auth import UserStore, admin_required, csrf_token, login_required, verify_csrf
@@ -314,7 +315,7 @@ def create_app(backend, settings: DashboardSettings, *, state_dir: str = "state/
         name, action = request.form.get("job", ""), request.form.get("action", "")
         try:
             sj = runner.get(name)
-        except Exception:
+        except ConfigError:
             abort(404, description=f"no job named {name}")
         if action == "toggle_enabled":
             ch = Change("job", name, "enabled", sj.enabled, not sj.enabled, label=f"job {name} · enabled")

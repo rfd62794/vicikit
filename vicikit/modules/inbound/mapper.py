@@ -281,5 +281,5 @@ def wav_seconds(path: str) -> Optional[float]:
     try:
         with wave.open(path, "rb") as w:
             return round(w.getnframes() / float(w.getframerate()), 2)
-    except Exception:
+    except (OSError, EOFError, RuntimeError, wave.Error, ZeroDivisionError):   # missing, damaged or not a WAV
         return None

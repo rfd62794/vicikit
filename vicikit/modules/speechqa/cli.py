@@ -79,7 +79,11 @@ def group():
             click.echo(f"  {c['label']:42} {c['pass_rate'] if c['pass_rate'] is not None else 'n/a'}  (n={c['n']})")
         click.echo("agents:")
         for a in q().agents():
-            click.echo(f"  {a['agent']:12} {a['persona']:8} calls={a['calls']:3} avg={a['avg_score']:5} pass={a['pass_rate']:.0%} flags={a['critical_flags']} coaching={a['open_coaching']}")
+            # live recordings (e.g. the inbound lab) have no synthetic persona, and an agent may have no score yet
+            pr = f"{a['pass_rate']:.0%}" if a.get("pass_rate") is not None else "n/a"
+            avg = a["avg_score"] if a.get("avg_score") is not None else "n/a"
+            click.echo(f"  {a['agent'] or '-':12} {a.get('persona') or '-':8} calls={a['calls']:3} avg={avg:5} pass={pr} "
+                       f"flags={a['critical_flags']} coaching={a['open_coaching']}")
 
     @grp.command("coaching")
     @click.option("--agent")
